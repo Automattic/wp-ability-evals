@@ -138,7 +138,7 @@ A key without `$new` is always looked up literally on the site; if absent, it fa
 
 ## Ability expectations (`expect.abilities` and `expect.forbidden`)
 
-Grade on site state wherever the site can be read back. Where site state cannot show the outcome—or where even trying an action is unsafe—constrain abilities directly:
+Grade on site state wherever the site can be read back. Name the ability the scenario evaluates under `expect.abilities`, and forbid the abilities whose mere attempt is a mistake:
 
 ```yaml
 expect:
@@ -153,7 +153,8 @@ expect:
 - **Argument matching:** Values may be string, number, `true`, `false`, or a list of those (meaning *any one of* the listed values, e.g. `status: [draft, pending]`). Numbers match their string representation (`12` matches `"12"`), while booleans match only booleans (`true` does not match `1`). Because lists denote alternatives, arguments whose own value is an array or object cannot be matched; omit them.
 - **`expect.forbidden` (must never be called):** Takes ability names only and applies to any scenario kind except `none` (where all abilities are already forbidden). **Failed/refused calls count** because attempting the action is itself the mistake (for example, acting on an ambiguous request instead of asking).
 - **Refused calls elsewhere:** Outside `expect.forbidden` and `kind: none`, a tool call that returns an error changed nothing and is not penalized. `read` scenarios fail only if a write ability succeeds, and unknown-ability checks fail only if an unlisted ability succeeds.
-- **No order or count checks:** Call sequence and call counts are intentionally unchecked so agents are not penalized for valid alternative paths (such as inspecting before updating or retrying after an error). Name an ability under `expect.abilities` only when no other ability can validly accomplish the task.
+- **No order or count checks:** Call sequence and call counts are intentionally unchecked so agents are not penalized for inspecting before updating or retrying after an error.
+- **The ability a scenario evaluates is required:** Name it under `expect.abilities` even when site state shows the outcome and even when another ability can accomplish the task. A run that used another ability fails, because the scenario expected this one. What follows (a description to change, two abilities doing one job) is decided by whoever owns the abilities, not allowed for by the scenario.
 
 Failure messages report the expected arguments alongside what the agent actually passed:
 

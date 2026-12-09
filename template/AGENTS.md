@@ -58,7 +58,7 @@ The rest of the guide is in `.agents/guide/`, one file per topic. Read the file 
 - A scenario's request is in the site owner's own words. It names no tool and no ability.
 - Use `expect.answer.rubric` only where `contains` can't decide: it costs one more model call per trial. Write it as what a correct answer says and what makes it fail. A judge grades by the rubric alone, so put every fact it needs in it. Give it a `reference` and a `wrong` answer.
 - After writing or changing a scenario, run `validate`, then `verify --site local --no-judges`, and fix what they report before anything runs it.
-- `expect.abilities` names the abilities a correct run executes, and `expect.forbidden` those that must not run. Name an ability under `abilities` only when no other ability can do the task: a run that used another one would fail. `.agents/guide/expect-abilities.md` shows both.
+- `expect.abilities` names the abilities a correct run executes, and `expect.forbidden` those that must not run. Name under `abilities` the ability the scenario evaluates, also where another ability can do the task: a run that used another one fails. `.agents/guide/expect-abilities.md` shows both.
 - Nothing an agent under test can see may say it is an evaluation or a test: not the request, the starting content in `given`, what a hook puts on the site or any name.
 - Packs hold data only. Code goes in `extensions/` and `hooks/`.
 - A live run spends the user's agent plan or API credit. Start one only when asked. `verify` spends each judge's plan or API credit unless it has `--no-judges`: leave that option out only when asked.
