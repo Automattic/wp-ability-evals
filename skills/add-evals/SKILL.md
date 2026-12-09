@@ -36,7 +36,7 @@ Before writing a scenario, read:
 Then take the story sentence by sentence and ask where its result would show:
 
 1. In a field `site state` prints: grade it there.
-2. Nowhere on the site, and one ability alone does the task: `expect.abilities` can stand in.
+2. Nowhere on the site: `expect.abilities` can stand in, with the arguments the request fixes.
 3. Neither, or only on the way, such as a post that is published and then set back to draft: the sentence can't be graded yet. It needs a new entity type (`.agents/guide/entity-types.md`) or a hook, such as an after-trial hook that checks the tool calls (`.agents/guide/hooks.md`), which is code in `extensions/` or `hooks/`. Ask before writing that code, because the person may want a developer to do it. Write no scenario that only looks like a check, such as a rubric that takes the agent's word for a change. Keep the sentence for the report in step 5.
 
 ## 3. The scenarios
@@ -65,7 +65,8 @@ Name in `given` every item a scenario depends on, also one the site starts with,
 **What to expect:**
 
 - Only what the request fixes. A field the agent words itself, such as the text of a new post, fails correct runs when it is written out in full: use `$contains` with the facts from the request (`.agents/guide/expect-site.md`).
-- The site before the abilities, and code before a judge: `expect.abilities` only as in step 2, and a rubric only where `contains` can't decide.
+- The site for the result, and `expect.abilities` for the ability the scenario evaluates, also where another ability can do the same task: a run that got the result with another one fails, and what to do then is for whoever owns the abilities.
+- Code before a judge: a rubric only where `contains` can't decide.
 - For abilities that are not built yet, `state: to-be-implemented` with a `reason` that names the issue. The scenario is written and proved in the same way.
 
 ## 4. Prove them
