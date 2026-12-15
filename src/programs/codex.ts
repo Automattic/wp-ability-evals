@@ -26,7 +26,11 @@ const SIGN_IN = 'mkdir -p ~/.wp-ability-evals/codex && CODEX_HOME=~/.wp-ability-
 // Nothing else is passed on, because the evals are often started from inside another agent's session, whose
 // variables would change how this one behaves. HOME is left out on purpose: Codex reads the user's skills
 // from `~/.agents/skills` whatever its own home is, so it gets an empty folder as the user's.
-const KEPT_VARIABLES = ['USER', 'LOGNAME', 'PATH', 'TMPDIR'];
+const KEPT_VARIABLES = [
+  'USER', 'LOGNAME', 'PATH', 'TMPDIR',
+  // A managed session can require a proxy for model traffic and an exception for the local site.
+  'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'WS_PROXY', 'WSS_PROXY', 'NO_PROXY',
+];
 const STATUS_TIMEOUT_MS = 30_000;
 
 // Codex has no single switch for its own tools and extras, so each is switched off by name. What is left

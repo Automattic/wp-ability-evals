@@ -2,6 +2,8 @@
 // would misjudge every trial. The lines below are cut down from the output of four real runs.
 
 import assert from 'node:assert/strict';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { transcriptFrom } from '../src/agents/codex.ts';
 import { codexEnvironment, codexOptions } from '../src/programs/codex.ts';
@@ -130,4 +132,20 @@ test('codex maps OPENAI_API_KEY and OPENAI_BASE_URL only in api-key mode', () =>
 
   const loginArgs = codexOptions('gpt-6.2-sol', [], 'login', source);
   assert.equal(loginArgs.some((arg) => arg.startsWith('openai_base_url=')), false);
+});
+
+test('Codex keeps the network route but isolates the user home and credentials', () => {
+  const proxies = {
+    HTTP_PROXY: 'http', HTTPS_PROXY: 'https', ALL_PROXY: 'all',
+    WS_PROXY: 'ws', WSS_PROXY: 'wss', NO_PROXY: 'localhost',
+  };
+  const source = {
+    ...proxies, HOME: '/parent', CODEX_HOME: '/parent/codex', OPENAI_API_KEY: 'test',
+    CODEX_THREAD_ID: 'parent', OTHER_PROXY: 'unrelated',
+  };
+  const login = codexEnvironment('login', '/tmp/user', source);
+  assert.deepEqual(login, { ...proxies, HOME: '/tmp/user', CODEX_HOME: join(homedir(), '.wp-ability-evals', 'codex') });
+  assert.deepEqual(codexEnvironment('api-key', '/tmp/user', source), {
+    ...proxies, HOME: '/tmp/user', CODEX_API_KEY: 'test',
+  });
 });
