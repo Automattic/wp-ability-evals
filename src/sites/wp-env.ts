@@ -7,8 +7,8 @@
 // site can present each ability as a tool of its own instead, which is how other MCP servers present them.
 // The package has one, `wp-plugins/abilities-as-tools`, for a site file to name.
 
-import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { constants, existsSync } from 'node:fs';
+import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
@@ -262,6 +262,9 @@ export function createWpEnvSite({ name, file, projectDir, workDir, entityTypes }
   }
 
   async function restore(snapshotPath: string): Promise<void> {
+    // Import replaces saved tables but leaves later tables and views behind. The database belongs to this site.
+    await access(snapshotPath, constants.R_OK);
+    await wp(['db', 'reset', '--yes']);
     await wp(['db', 'import', '-'], { inputFile: snapshotPath });
     await wp(['cache', 'flush']);
   }
