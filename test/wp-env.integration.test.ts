@@ -40,11 +40,11 @@ add_action('init', function () { add_filter('site_notes_available', '__return_tr
       core: 'WordPress/WordPress#7.1.4', phpVersion: '8.3', port, testsEnvironment: false,
       plugins: ['https://downloads.wordpress.org/plugin/mcp-adapter.0.7.2.zip', './site-setup', './site-notes', './related-notes', resolve('wp-plugins/abilities-as-tools')],
       mappings: { 'wp-content/plugins/dormant': './dormant' },
-      lifecycleScripts: { afterReset: 'echo completed >> after-reset.log' },
+      lifecycleScripts: { afterReset: 'echo completed >> after-reset.log; echo Site setup script completed' },
     },
   } };
   const site = createWpEnvSite(context);
-  t.after(async () => { await site.stop(); await site.remove(); await rm(projectDir, { recursive: true, force: true }); });
+  t.after(async () => { await site.remove(); await rm(projectDir, { recursive: true, force: true }); });
   let server = await site.start();
   await t.test('configured helpers load; unrelated installed plugins stay inactive', async () => {
     const result = JSON.parse(await site.wp(['eval', `echo wp_json_encode(array(
@@ -98,7 +98,7 @@ add_action('init', function () { add_filter('site_notes_available', '__return_tr
   assert.equal((await readFile(join(context.workDir, 'after-reset.log'), 'utf8')).trim(), 'completed');
   await t.test('both a site and another process reserve their port', async () => {
     const collision = createWpEnvSite({ ...context, name: 'collision', workDir: join(projectDir, 'collision') });
-    await assert.rejects(collision.start(), /port|Port/);
+    await assert.rejects(collision.start(), /is in use by the WordPress site/);
     const held = createServer();
     await new Promise<void>(resolve => held.listen(0, '127.0.0.1', resolve));
     try {
@@ -157,7 +157,7 @@ register_activation_hook(__FILE__, function () {
     const failing = createWpEnvSite({ ...context, file: { ...context.file, wpEnv: {
       ...context.file.wpEnv, lifecycleScripts: { afterReset: 'exit 17' },
     } } });
-    await assert.rejects(failing.start(), /exit code 17/);
+    await assert.rejects(failing.start(), /afterReset.*exit code 17/);
     await assert.rejects(access(join(context.workDir, 'snapshot.sql')));
   });
 

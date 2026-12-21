@@ -247,6 +247,7 @@ export function createWpEnvSite({ name, file, projectDir, workDir, entityTypes }
     // advance to another configured plugin; bound retries so a persistent failure still stops setup.
     for (let attempt = 0; ; attempt++) {
       try {
+        process.stderr.write(`Starting local site ${name} (attempt ${attempt + 1})...\n`);
         await run(process.execPath, [wpEnvProgram(), 'start'], { cwd: workDir, timeoutMs: WP_ENV_TIMEOUT_MS });
         break;
       } catch (error) {
@@ -255,6 +256,7 @@ export function createWpEnvSite({ name, file, projectDir, workDir, entityTypes }
     }
     cliContainer = undefined;
     // Older wp-env can also suppress a database reset error. Establish an empty database explicitly.
+    process.stderr.write(`Resetting the database for local site ${name}...\n`);
     await wp(['db', 'reset', '--yes']);
     try {
       await run(process.execPath, [wpEnvProgram(), 'reset', 'development', '--scripts=false'], { cwd: workDir, timeoutMs: WP_ENV_TIMEOUT_MS });
@@ -265,6 +267,7 @@ export function createWpEnvSite({ name, file, projectDir, workDir, entityTypes }
     }
     cliContainer = undefined;
     // Older wp-env versions suppress the same activation error. Verify the complete declared set either way.
+    process.stderr.write(`Checking configured plugins for local site ${name}...\n`);
     for (const plugin of setup.plugins) {
       try {
         await wp(['plugin', 'activate', plugin]);
@@ -275,7 +278,15 @@ export function createWpEnvSite({ name, file, projectDir, workDir, entityTypes }
       }
     }
     // Run afterReset once, after configuration has actually completed, including the recovered case.
-    if (setup.afterReset) await run(setup.afterReset, [], { cwd: workDir, shell: true, timeoutMs: WP_ENV_TIMEOUT_MS });
+    if (setup.afterReset) {
+      process.stderr.write(`Running afterReset for local site ${name}...\n`);
+      try {
+        await run(setup.afterReset, [], { cwd: workDir, shell: true, showOutput: true, timeoutMs: WP_ENV_TIMEOUT_MS });
+      } catch (error) {
+        if (error instanceof CommandFailedError) throw new CommandFailedError('afterReset', [], error.message);
+        throw error;
+      }
+    }
     await wp(['option', 'update', 'blogname', SITE_TITLE]);
 
     const password = await wp(['user', 'application-password', 'create', 'admin', SIGN_IN_NAME, '--porcelain']);
