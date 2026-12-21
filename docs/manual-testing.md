@@ -21,7 +21,7 @@ Verification steps for subsystems that require Docker, a signed-in agent, or a b
 
 The repeatable Docker check `WP_ABILITY_EVALS_DOCKER=1 node --test test/wp-env.integration.test.ts`
 creates a disposable site on a free port, checks configured plugin activation and two complete database
-restores, and removes its containers and data. It makes no model calls.
+restores (including stored routines and disabled events), and removes its containers and data. It makes no model calls.
 
 1. Configure a `beforeRun` hook in `evals.config.ts` that creates a post via `site.wp`.
 2. Run `site start`, `site state`, mutate the site, `site reset`, `site state` again, and `site stop`. Verify the hook-seeded post exists after start and after reset, without the mutation, and that the MCP server still accepts the saved sign-in after reset.

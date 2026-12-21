@@ -24,8 +24,8 @@ const KIND = 'wp-env';
 const DEFAULT_PORT = 8888;
 const MCP_SERVER_NAME = 'wp';
 const MCP_ROUTE = '/wp-json/mcp/mcp-adapter-default-server';
-// Older clean snapshots can contain only part of the configured plugin set. Rebuild them through setup.
-const SETUP_VERSION = 1;
+// Older clean snapshots can omit plugins, routines or events. Rebuild them through setup.
+const SETUP_VERSION = 2;
 const ACTIVATION_OUTPUT_WARNING = 'Warning: Failed to activate plugin. The plugin generated unexpected output.';
 // The MCP Adapter's three tools. A site whose plugins present each ability as a tool has none of them, and
 // the checks then read every tool as an ability, so the site file does not have to say which it is.
@@ -292,7 +292,7 @@ export function createWpEnvSite({ name, file, projectDir, workDir, entityTypes }
 
   /** Saves the database as it is now. The file appears only once it is whole, so half a snapshot is never restored. */
   async function snapshot(snapshotPath: string): Promise<void> {
-    await wp(['db', 'export', '-'], { outputFile: `${snapshotPath}.part` });
+    await wp(['db', 'export', '-', '--routines', '--events'], { outputFile: `${snapshotPath}.part` });
     await rename(`${snapshotPath}.part`, snapshotPath);
   }
 

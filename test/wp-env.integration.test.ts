@@ -57,21 +57,30 @@ add_action('init', function () { add_filter('site_notes_available', '__return_tr
   });
   await startRunOn(site, { beforeRun: [async () => {
     await site.wp(['eval', `global $wpdb; $wpdb->query('CREATE TABLE site_records (id INT PRIMARY KEY, label VARCHAR(50))'); $wpdb->query("INSERT INTO site_records VALUES (1, 'saved')"); update_option('saved_state', 'marked'); update_option('saved_post', wp_insert_post(array('post_title' => 'Summer sale', 'post_status' => 'draft')));`]);
+    await site.wp(['db', 'query', "CREATE PROCEDURE saved_label() SELECT 'saved'; CREATE FUNCTION saved_value() RETURNS INT DETERMINISTIC RETURN 7; CREATE EVENT saved_event ON SCHEDULE EVERY 1 DAY DISABLE DO SELECT 1;"]);
   }] }, { startedAt: new Date().toISOString(), site: 'local', agents: [], trialsPerScenario: 1 });
   for (let cycle = 1; cycle <= 2; cycle++) {
     await site.wp(['eval', `global $wpdb; $wpdb->query("UPDATE site_records SET label = 'changed'"); $wpdb->query('CREATE TABLE later_records (id INT PRIMARY KEY)'); $wpdb->query('CREATE VIEW later_view AS SELECT id FROM later_records'); update_option('saved_state', 'changed'); wp_update_post(array('ID' => get_option('saved_post'), 'post_title' => 'Changed'));`]);
+    await site.wp(['db', 'query', 'CREATE PROCEDURE later_label() SELECT 2; CREATE EVENT later_event ON SCHEDULE EVERY 1 DAY DISABLE DO SELECT 2;']);
     await site.reset();
     await t.test(`reset ${cycle} removes later tables/views and restores saved rows`, async () => {
       const result = JSON.parse(await site.wp(['eval', `global $wpdb; echo wp_json_encode(array('tables' => $wpdb->get_col("SHOW TABLES LIKE 'later_%'"), 'label' => $wpdb->get_var('SELECT label FROM site_records'), 'state' => get_option('saved_state'), 'post' => get_post(get_option('saved_post'))->post_title));`]));
       assert.deepEqual(result, { tables: [], label: 'saved', state: 'marked', post: 'Summer sale' });
     });
+    await t.test(`reset ${cycle} preserves saved routines/events and removes later ones`, async () => {
+      assert.equal(await site.wp(['db', 'query', "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = DATABASE() AND ROUTINE_NAME IN ('saved_label', 'saved_value');", '--skip-column-names']), '2');
+      assert.equal(await site.wp(['db', 'query', 'SELECT saved_value(); CALL saved_label();', '--skip-column-names']), '7\nsaved');
+      assert.equal(await site.wp(['db', 'query', "SELECT STATUS, EVENT_DEFINITION FROM information_schema.EVENTS WHERE EVENT_SCHEMA = DATABASE() AND EVENT_NAME = 'saved_event';", '--skip-column-names']), 'DISABLED\tSELECT 1');
+      assert.equal(await site.wp(['db', 'query', "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = DATABASE() AND ROUTINE_NAME = 'later_label'; SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = DATABASE() AND EVENT_NAME = 'later_event';", '--skip-column-names']), '0\n0');
+    });
     await checkMcp();
     // Leave the next cycle independent when proving the pre-fix failure.
-    await site.wp(['db', 'query', 'DROP VIEW IF EXISTS later_view; DROP TABLE IF EXISTS later_records;']);
+    await site.wp(['db', 'query', 'DROP VIEW IF EXISTS later_view; DROP TABLE IF EXISTS later_records; DROP PROCEDURE IF EXISTS later_label; DROP EVENT IF EXISTS later_event;']);
   }
   await site.start();
   await t.test('a subsequent start removes tables created by before-run hooks', async () => {
     assert.equal(await site.wp(['db', 'query', "SHOW TABLES LIKE 'site_records';", '--skip-column-names']), '');
+    assert.equal(await site.wp(['db', 'query', "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = DATABASE(); SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = DATABASE();", '--skip-column-names']), '0\n0');
     assert.equal(await site.wp(['eval', "echo apply_filters('site_notes_available', false) ? 'ready' : 'missing';"]), 'ready');
   });
   async function checkMcp() {
@@ -109,12 +118,12 @@ add_action('init', function () { add_filter('site_notes_available', '__return_tr
   await t.test('an older prepared site is rebuilt through setup', async () => {
     const saved = join(context.workDir, 'mcp-server.json');
     const metadata = JSON.parse(await readFile(saved, 'utf8')) as Record<string, unknown>;
-    delete metadata.setupVersion;
+    metadata.setupVersion = 1;
     await writeFile(saved, JSON.stringify(metadata));
     server = await site.start();
     await checkMcp();
     assert.equal(await site.wp(['eval', "echo function_exists('abilities_as_tools_server_config') ? 'ready' : 'missing';"]), 'ready');
-    assert.equal((JSON.parse(await readFile(saved, 'utf8')) as { setupVersion: number }).setupVersion, 1);
+    assert.equal((JSON.parse(await readFile(saved, 'utf8')) as { setupVersion: number }).setupVersion, 2);
   });
   await t.test('a required plugin that cannot activate prevents saving a clean state', async () => {
     const blocked = join(projectDir, 'blocked');
