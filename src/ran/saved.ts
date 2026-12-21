@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { runFilePath } from '../results/read.ts';
 import type { RunFile, TrialFile } from '../results/types.ts';
 import type { Scenario } from '../scenarios/types.ts';
 import { contentOf } from './changed.ts';
@@ -19,20 +19,22 @@ const RUN_FILE = 'run.json';
  * holds twice, as after `merge` copied its file into a merged run, is one trial.
  */
 export async function savedTrialsOf(scenarios: Scenario[], resultsDir: string): Promise<SavedTrial[]> {
-  if (!existsSync(resultsDir)) return [];
+  // With no scenario to look for, no saved run is opened: one that can't be read then stops nothing.
+  if (scenarios.length === 0 || !existsSync(resultsDir)) return [];
   const content = new Map(scenarios.map((scenario) => [scenario.id, contentOf(scenario)]));
   const found: SavedTrial[] = [];
   // `merge` copies a trial's file as it is, and no two trials have the same file: it holds what the agent did and how long it took.
   const seen = new Set<string>();
   const folders = (await readdir(resultsDir, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
   for (const folder of folders) {
-    const runFile = join(resultsDir, folder, RUN_FILE);
-    if (!existsSync(runFile)) continue;
+    // `runFilePath` gives no path for a file that is missing or that leads out of the run's folder.
+    const runFile = runFilePath(resultsDir, folder, RUN_FILE);
+    if (runFile === undefined) continue;
     const saved = JSON.parse(await readFile(runFile, 'utf8')) as RunFile;
     for (const { scenarioId, agent, error, notRun, pass, file } of saved.trials) {
       if (!content.has(scenarioId) || error !== undefined || notRun !== undefined) continue;
-      const trialFile = join(resultsDir, folder, file);
-      if (!existsSync(trialFile)) continue;
+      const trialFile = runFilePath(resultsDir, folder, file);
+      if (trialFile === undefined) continue;
       const text = await readFile(trialFile, 'utf8');
       const copy = createHash('sha256').update(text).digest('hex');
       if (seen.has(copy)) continue;

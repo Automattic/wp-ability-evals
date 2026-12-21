@@ -4,9 +4,9 @@
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { changedSince } from '../src/ran/changed.ts';
@@ -86,6 +86,9 @@ test('changedSince names what was added, changed and removed since the branch le
   const requests = { one: 'List my drafts.', two: 'Count my drafts.', three: 'Name my oldest draft.', five: 'Is there a draft about a sale?' };
   await writeFile(drafts, storyFile('content', 'drafts', 'Summer sale', requests));
   await writeFile(pages, storyFile('content', 'pages', 'Summer sale', { home: 'Which draft is newest?' }));
+  // A hidden file is no story file, so its scenario is not in the pack yet.
+  const parked = storyFile('content', 'parked', 'Summer sale', { later: 'Which draft is shortest?' });
+  await writeFile(join(packDir, 'scenarios', '.parked.yaml'), parked);
   // A second pack, in the repository's own folder, whose story file ends with blank lines that its last value keeps.
   await mkdir(join(repo, 'scenarios'));
   await writeFile(
@@ -108,6 +111,8 @@ test('changedSince names what was added, changed and removed since the branch le
   const known = '    state: known-defect\n    reason: The count leaves out private drafts, issue 12.\n';
   await writeFile(drafts, storyFile('content', 'drafts', 'Summer sale', { one: 'List every draft.', two: requests.two, five: requests.five, four: 'Which draft is longest?' }, { two: known }));
   await writeFile(pages, storyFile('content', 'pages', 'Winter sale', { home: 'Which draft is newest?' }));
+  // The hidden file gets a story file's name: its scenario is in the pack for the first time.
+  await rename(join(packDir, 'scenarios', '.parked.yaml'), join(packDir, 'scenarios', 'parked.yaml'));
 
   const { scenarios } = await loadStories(packDir, 'content');
   const atRoot = await loadStories(repo, 'site');
@@ -119,7 +124,7 @@ test('changedSince names what was added, changed and removed since the branch le
   const { changed, removed } = await changedSince(packs, 'main', repo);
   assert.deepEqual(
     changed.map((scenario) => scenario.id),
-    ['content/drafts/one', 'content/drafts/four', 'content/pages/home'],
+    ['content/drafts/one', 'content/drafts/four', 'content/pages/home', 'content/parked/later'],
   );
   assert.deepEqual(removed, ['content/drafts/three']);
 });
@@ -160,5 +165,19 @@ test('savedTrialsOf counts only judged trials that ran the scenario as it is now
   // Merged into the same folder, the run is there twice: its one judged trial is still one trial.
   await mergeRuns({ sources: [latest], resultsDir: results, startedAt: '2026-11-25T03:00:00.000Z' });
 
+  // A run whose `run.json` names a trial file outside its own folder: that file is not read.
+  const elsewhere = await mkdtemp(join(tmpdir(), 'evals-ran-elsewhere-'));
+  t.after(() => rm(elsewhere, { recursive: true, force: true }));
+  await writeFile(join(elsewhere, 'trial.json'), JSON.stringify({ ...trial('codex', 1, { durationMs: 2000 }), scenario: now }));
+  const pointing = join(results, '2026-11-26T03-00-00Z');
+  await mkdir(pointing);
+  const outside = { scenarioId: now.id, agent: 'codex', trial: 1, pass: true, file: relative(pointing, join(elsewhere, 'trial.json')) };
+  await writeFile(join(pointing, 'run.json'), JSON.stringify({ site: 'local', trials: [outside] }));
+
   assert.deepEqual(await savedTrialsOf([now], results), [{ scenarioId: 'posts/a/one', site: 'local', run: '2026-11-24T03-00-00Z', agent: 'claude-code', pass: false }]);
+
+  // With no scenario to look for, a run file that can't be read is not opened.
+  await mkdir(join(results, 'cut-short'));
+  await writeFile(join(results, 'cut-short', 'run.json'), '{"site": "local", "trials": [');
+  assert.deepEqual(await savedTrialsOf([], results), []);
 });

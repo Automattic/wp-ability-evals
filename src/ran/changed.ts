@@ -8,12 +8,11 @@ import { parseYaml } from '../files/read.ts';
 import { isRecord, isText } from '../files/shape.ts';
 import type { Pack } from '../packs/types.ts';
 import { run } from '../process.ts';
-import { withStoryGiven } from '../scenarios/load.ts';
+import { storyFileName, withStoryGiven } from '../scenarios/load.ts';
 import type { Scenario, StartingContent } from '../scenarios/types.ts';
 import type { ChangedScenarios } from './types.ts';
 
 const SCENARIOS_FOLDER = 'scenarios';
-const EXTENSION = '.yaml';
 
 /** The value with the keys of every mapping in it sorted, so that two files that say the same compare equal. */
 function sorted(value: unknown): unknown {
@@ -69,8 +68,9 @@ export async function changedSince(packs: Pick<Pack, 'dir' | 'scenarios'>[], sin
     // Joined, so that a pack in the repository's own folder gives `scenarios/` and not `/scenarios/`.
     const folder = `${posix.join(relative(root, pack.dir).replaceAll('\\', '/'), SCENARIOS_FOLDER)}/`;
     // Nothing is listed for a folder the base does not have: every scenario of that pack is new. `-z` gives
-    // each path as it is: without it git puts a path with other than plain letters in quotes.
-    const files = (await git(['ls-tree', '-z', '--name-only', base, '--', folder], root)).split('\0').filter((file) => file.endsWith(EXTENSION));
+    // each path as it is: without it git puts a path with other than plain letters in quotes. Only the files
+    // that are story files on disk count, so a file that was hidden at the base had no scenario there.
+    const files = (await git(['ls-tree', '-z', '--name-only', base, '--', folder], root)).split('\0').filter((file) => storyFileName(posix.basename(file)) !== undefined);
     for (const file of files) {
       // As it is, because the blank lines a file ends with can be part of its last value.
       for (const scenario of scenariosIn(await git(['show', `${base}:${file}`], root, true))) before.set(scenario.id, contentOf(scenario));

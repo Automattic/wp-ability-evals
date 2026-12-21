@@ -25,6 +25,15 @@ export function storyFilePath(packDir: string, fileName: string): string {
   return join(packDir, SCENARIOS_FOLDER, `${fileName}${EXTENSION}`);
 }
 
+/**
+ * The name a scenario's id gives a story file, for a file name in a `scenarios/` folder: what is before
+ * `.yaml`, in lowercase letters, digits and hyphens. Undefined for any other name, a hidden file's included.
+ */
+export function storyFileName(name: string): string | undefined {
+  const fileName = name.endsWith(EXTENSION) ? name.slice(0, -EXTENSION.length) : '';
+  return isSlug(fileName) ? fileName : undefined;
+}
+
 /** What is in the folder, sorted, without hidden files such as the `.DS_Store` a Mac adds. */
 async function entriesIn(dir: string): Promise<string[]> {
   if (!existsSync(dir)) return [];
@@ -85,8 +94,8 @@ export async function loadStories(packDir: string, packName: string): Promise<Lo
   const problems: Problem[] = [];
   for (const name of await entriesIn(dir)) {
     const file = join(dir, name);
-    const fileName = name.endsWith(EXTENSION) ? name.slice(0, -EXTENSION.length) : '';
-    if (!isSlug(fileName)) {
+    const fileName = storyFileName(name);
+    if (fileName === undefined) {
       const message = 'not a story file: those sit directly in `scenarios/`, named in lowercase letters, digits and hyphens, then `.yaml`';
       problems.push({ file, message });
       continue;
