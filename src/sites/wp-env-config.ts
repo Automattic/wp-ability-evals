@@ -3,6 +3,7 @@
 // written in a project, so its paths are read from the project folder.
 
 import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { isAbsolute, resolve } from 'node:path';
 import { isRecord } from '../files/shape.ts';
 
@@ -45,4 +46,13 @@ export function missingSourcesOf(config: WpEnvConfig): string[] {
     return source;
   });
   return missing;
+}
+
+/** Use wp-env's public parser so development overrides and downloaded plugin names match its mounts. */
+export async function configuredSetupIn(directory: string): Promise<{ plugins: string[]; afterReset: string | null }> {
+  const { loadConfig } = createRequire(import.meta.url)('@wordpress/env/lib/config') as {
+    loadConfig(directory: string): Promise<{ env: { development: { pluginSources: { basename: string }[] } }; lifecycleScripts: { afterReset: string | null } }>;
+  };
+  const config = await loadConfig(directory);
+  return { plugins: config.env.development.pluginSources.map((source) => source.basename), afterReset: config.lifecycleScripts.afterReset };
 }

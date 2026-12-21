@@ -7,8 +7,8 @@
 // site can present each ability as a tool of its own instead, which is how other MCP servers present them.
 // The package has one, `wp-plugins/abilities-as-tools`, for a site file to name.
 
-import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { constants, existsSync } from 'node:fs';
+import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
@@ -18,12 +18,15 @@ import type { LookupTools, McpServer } from '../mcp-server.ts';
 import { run, type RunOptions } from '../process.ts';
 import type { SiteChange } from '../scenarios/types.ts';
 import type { Site, SiteContext, WpEnvSite } from './types.ts';
-import { missingSourcesOf, wpEnvConfigOf } from './wp-env-config.ts';
+import { configuredSetupIn, missingSourcesOf, wpEnvConfigOf } from './wp-env-config.ts';
 
 const KIND = 'wp-env';
 const DEFAULT_PORT = 8888;
 const MCP_SERVER_NAME = 'wp';
 const MCP_ROUTE = '/wp-json/mcp/mcp-adapter-default-server';
+// Older clean snapshots can omit plugins, routines or events. Rebuild them through setup.
+const SETUP_VERSION = 2;
+const ACTIVATION_OUTPUT_WARNING = 'Warning: Failed to activate plugin. The plugin generated unexpected output.';
 // The MCP Adapter's three tools. A site whose plugins present each ability as a tool has none of them, and
 // the checks then read every tool as an ability, so the site file does not have to say which it is.
 // The tool that runs an ability takes the ability's name and, under `parameters`, the ability's input.
@@ -226,7 +229,8 @@ export function createWpEnvSite({ name, file, projectDir, workDir, entityTypes }
   async function preparedServer(): Promise<McpServer | undefined> {
     if (![configFile, snapshotFile, serverFile].every((path) => existsSync(path))) return undefined;
     if ((await readFile(configFile, 'utf8')) !== config) return undefined;
-    const { name: serverName, url, headers } = JSON.parse(await readFile(serverFile, 'utf8')) as McpServer;
+    const { name: serverName, url, headers, setupVersion } = JSON.parse(await readFile(serverFile, 'utf8')) as McpServer & { setupVersion?: number };
+    if (setupVersion !== SETUP_VERSION) return undefined;
     return { name: serverName, url, headers, lookup: LOOKUP };
   }
 
@@ -238,9 +242,51 @@ export function createWpEnvSite({ name, file, projectDir, workDir, entityTypes }
     await rm(snapshotFile, { force: true });
     await writeFile(configFile, config);
     await checkPort();
-    await wpEnv('start');
-    await wpEnv('reset', 'development');
+    const setup = await configuredSetupIn(workDir);
+    // wp-env may stop its containers after an activation warning during initial start. Each retry can
+    // advance to another configured plugin; bound retries so a persistent failure still stops setup.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        process.stderr.write(`Starting local site ${name} (attempt ${attempt + 1})...\n`);
+        await run(process.execPath, [wpEnvProgram(), 'start'], { cwd: workDir, timeoutMs: WP_ENV_TIMEOUT_MS });
+        break;
+      } catch (error) {
+        if (attempt >= setup.plugins.length || !(error instanceof CommandFailedError) || !error.reason.includes(ACTIVATION_OUTPUT_WARNING)) throw error;
+      }
+    }
     cliContainer = undefined;
+    // Older wp-env can also suppress a database reset error. Establish an empty database explicitly.
+    process.stderr.write(`Resetting the database for local site ${name}...\n`);
+    await wp(['db', 'reset', '--yes']);
+    try {
+      await run(process.execPath, [wpEnvProgram(), 'reset', 'development', '--scripts=false'], { cwd: workDir, timeoutMs: WP_ENV_TIMEOUT_MS });
+    } catch (error) {
+      // WP-CLI can activate a plugin yet report its install-time output as failure. Complete only that case;
+      // database, Docker and other configuration failures must not produce a clean snapshot.
+      if (!(error instanceof CommandFailedError) || !error.reason.includes(ACTIVATION_OUTPUT_WARNING)) throw error;
+    }
+    cliContainer = undefined;
+    // Older wp-env versions suppress the same activation error. Verify the complete declared set either way.
+    process.stderr.write(`Checking configured plugins for local site ${name}...\n`);
+    for (const plugin of setup.plugins) {
+      try {
+        await wp(['plugin', 'activate', plugin]);
+      } catch (error) {
+        if (!(error instanceof CommandFailedError) || !error.reason.includes(ACTIVATION_OUTPUT_WARNING)) throw error;
+        // Output alone is not proof of success. Keep an inactive required plugin fatal.
+        await wp(['plugin', 'is-active', plugin]);
+      }
+    }
+    // Run afterReset once, after configuration has actually completed, including the recovered case.
+    if (setup.afterReset) {
+      process.stderr.write(`Running afterReset for local site ${name}...\n`);
+      try {
+        await run(setup.afterReset, [], { cwd: workDir, shell: true, showOutput: true, timeoutMs: WP_ENV_TIMEOUT_MS });
+      } catch (error) {
+        if (error instanceof CommandFailedError) throw new CommandFailedError('afterReset', [], error.message);
+        throw error;
+      }
+    }
     await wp(['option', 'update', 'blogname', SITE_TITLE]);
 
     const password = await wp(['user', 'application-password', 'create', 'admin', SIGN_IN_NAME, '--porcelain']);
@@ -249,7 +295,7 @@ export function createWpEnvSite({ name, file, projectDir, workDir, entityTypes }
       url: `http://localhost:${port}${MCP_ROUTE}`,
       headers: { Authorization: `Basic ${Buffer.from(`admin:${password}`).toString('base64')}` },
     };
-    await writeFile(serverFile, `${JSON.stringify(server, null, 2)}\n`);
+    await writeFile(serverFile, `${JSON.stringify({ ...server, setupVersion: SETUP_VERSION }, null, 2)}\n`);
     // The snapshot is taken last, so it holds the sign-in too, and a restore keeps the sign-in valid.
     await snapshot(snapshotFile);
     return { ...server, lookup: LOOKUP };
@@ -257,11 +303,14 @@ export function createWpEnvSite({ name, file, projectDir, workDir, entityTypes }
 
   /** Saves the database as it is now. The file appears only once it is whole, so half a snapshot is never restored. */
   async function snapshot(snapshotPath: string): Promise<void> {
-    await wp(['db', 'export', '-'], { outputFile: `${snapshotPath}.part` });
+    await wp(['db', 'export', '-', '--routines', '--events'], { outputFile: `${snapshotPath}.part` });
     await rename(`${snapshotPath}.part`, snapshotPath);
   }
 
   async function restore(snapshotPath: string): Promise<void> {
+    // Import replaces saved tables but leaves later tables and views behind. The database belongs to this site.
+    await access(snapshotPath, constants.R_OK);
+    await wp(['db', 'reset', '--yes']);
     await wp(['db', 'import', '-'], { inputFile: snapshotPath });
     await wp(['cache', 'flush']);
   }
