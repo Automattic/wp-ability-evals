@@ -9,7 +9,7 @@ import { isRecord } from '../files/shape.ts';
 import type { McpServer } from '../mcp-server.ts';
 import { run } from '../process.ts';
 import { CLAUDE, CLAUDE_FAMILY, claudeEnvironment, claudeOptions } from '../programs/claude.ts';
-import { textOf } from './content.ts';
+import { dateInstructions, textOf } from './content.ts';
 import type { Agent, AgentSettings, ToolCall, Transcript } from './types.ts';
 
 /** What the agent adds to the options every run of Claude Code gets: its output as a stream, the site's MCP server and no other tool. */
@@ -76,7 +76,7 @@ export function claudeCode(settings: AgentSettings): Agent {
   return {
     family: CLAUDE_FAMILY,
     judge: settings.judge,
-    async run({ request, mcpServer, workDir, timeoutMs }): Promise<Transcript> {
+    async run({ request, referenceDate, reportingDays, mcpServer, workDir, timeoutMs }): Promise<Transcript> {
       const env = claudeEnvironment(settings.signIn);
       // The MCP server's address holds the sign-in to the site, so it goes in a file that only this user can
       // read, outside the agent's folder, and not on the command line, where other programs could see it.
@@ -86,6 +86,7 @@ export function claudeCode(settings: AgentSettings): Agent {
       try {
         await writeFile(configFile, JSON.stringify({ mcpServers: servers }), { mode: 0o600 });
         const args = options(settings.model, mcpServer, configFile);
+        if (referenceDate !== undefined) args.push('--append-system-prompt', dateInstructions(referenceDate, reportingDays));
         // The request goes in as input, not as an argument, so one that starts with a dash is not read as an option.
         return transcriptFrom(await run(CLAUDE, args, { cwd: workDir, env, input: request, timeoutMs }));
       } finally {

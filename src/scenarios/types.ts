@@ -44,6 +44,10 @@ export interface Scenario {
   id: string;
   /** What the site owner asks, in their own words. It names no tool and no ability. */
   request: string;
+  /** Optional calendar date at the site (YYYY-MM-DD) for interpreting relative dates. */
+  referenceDate?: string;
+  /** Default reporting period in calendar days, including the reference date. */
+  reportingDays?: number;
   kind: ScenarioKind;
   /** Defaults to `implemented`. */
   state?: ScenarioState;

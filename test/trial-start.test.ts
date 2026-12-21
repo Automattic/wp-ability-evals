@@ -5,12 +5,16 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { dateInstructions } from '../src/agents/content.ts';
+import type { AgentTask } from '../src/agents/types.ts';
 import type { SiteState } from '../src/entities/types.ts';
 import { SiteNotResetError } from '../src/errors.ts';
 import { createGiven } from '../src/hooks/create-given.ts';
 import { startProblem, startTrial } from '../src/hooks/start-trial.ts';
 import type { Hooks } from '../src/hooks/types.ts';
+import { runTrial } from '../src/runner/run-trial.ts';
 import type { StartingContent } from '../src/scenarios/types.ts';
+import { scenarioProblems } from '../src/scenarios/validate.ts';
 import { createWpEnvSite } from '../src/sites/wp-env.ts';
 
 const HELLO = { title: 'Hello world!', status: 'publish', content: 'Welcome.' };
@@ -87,4 +91,52 @@ test('a trial whose site can not be reset stops before its before-trial hooks, a
   });
 
   assert.deepEqual(ran, []);
+});
+
+test('the fixture hook and agent share the site date without changing the request or the next trial', async () => {
+  const site = createWpEnvSite({ name: 'local', file: { kind: 'wp-env', packs: [], wpEnv: {} }, projectDir: '.', workDir: '.', entityTypes: [] });
+  site.reset = async () => {};
+  site.state = async () => MARKED_START;
+  const request = 'What did I publish yesterday?';
+  const dates: (string | undefined)[] = [];
+  const tasks: AgentTask[] = [];
+  for (const context of [{ referenceDate: '2024-02-29', reportingDays: 7 }, {}]) {
+    await runTrial({
+      site, markedStart: MARKED_START, packs: [], trial: 1, timeoutMs: 1000, agentName: 'reader',
+      run: { startedAt: '2025-01-01T00:00:00Z', site: site.name, agents: ['reader'], trialsPerScenario: 1 },
+      scenario: { id: 'content/posts/yesterday', request, kind: 'read', expect: {}, ...context },
+      hooks: { beforeTrial: [({ scenario }) => { dates.push(scenario.referenceDate); }] },
+      mcpServer: { name: 'wp', url: 'http://localhost', headers: {} },
+      agent: { family: 'reader', async run(task) {
+        tasks.push(task);
+        return { answer: 'Nothing.', toolCalls: [], versions: { agent: 'reader', model: 'reader' }, raw: [] };
+      } },
+    });
+  }
+  assert.deepEqual(dates, ['2024-02-29', undefined]);
+  assert.deepEqual(tasks.map(task => task.request), [request, request]);
+  assert.deepEqual(tasks.map(task => task.referenceDate), dates);
+  assert.deepEqual(tasks.map(task => task.reportingDays), [7, undefined]);
+  assert.ok(tasks[1] && !Object.hasOwn(tasks[1], 'referenceDate'));
+});
+
+test('a reference date must be a real calendar day without a time or offset', () => {
+  const scenario = { id: 'content/posts/yesterday', request: 'What did I publish yesterday?', kind: 'read', expect: { abilities: ['core/list-posts'] } };
+  assert.deepEqual(scenarioProblems({ ...scenario, referenceDate: '2024-02-29' }), []);
+  for (const referenceDate of ['2023-02-29', '2024-13-01', '2024-2-1', '2024-02-29T00:00:00Z', null, 1]) {
+    assert.match(scenarioProblems({ ...scenario, referenceDate }).join(), /referenceDate.*YYYY-MM-DD/);
+  }
+});
+
+test('the default reporting period includes today and counts local calendar days', () => {
+  const scenario = { id: 'content/posts/recent', request: 'What did I publish?', kind: 'read', expect: { abilities: ['core/list-posts'] } };
+  const dated = { ...scenario, referenceDate: '2024-03-01' };
+  assert.deepEqual(scenarioProblems({ ...dated, reportingDays: 2 }), []);
+  for (const reportingDays of [0, -1, 1.5, '2', null, 1e20]) {
+    assert.match(scenarioProblems({ ...dated, reportingDays }).join(), /reportingDays/);
+  }
+  assert.match(scenarioProblems({ ...scenario, reportingDays: 2 }).join(), /referenceDate/);
+  assert.match(dateInstructions('2024-03-01', 2), /2024-02-29 through 2024-03-01/);
+  assert.match(dateInstructions('2025-01-01', 1), /2025-01-01 through 2025-01-01/);
+  assert.doesNotMatch(dateInstructions('2024-03-01'), /through/);
 });

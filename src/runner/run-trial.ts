@@ -5,7 +5,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Agent, Transcript } from '../agents/types.ts';
+import type { Agent, AgentTask, Transcript } from '../agents/types.ts';
 import { checksFor } from '../checks/registry.ts';
 import type { SiteState } from '../entities/types.ts';
 import { SiteNotResetError, messageOf } from '../errors.ts';
@@ -62,7 +62,10 @@ export async function runTrial({ scenario, agentName, agent, judge, site, mcpSer
     const before = await startTrial(hooks, context, markedStart);
     const pack = packs.find((one) => one.scenarios.some((item) => item.id === scenario.id));
     const request = pack === undefined ? scenario.request : (site.requestFor?.(scenario, pack) ?? scenario.request);
-    const transcript = await agent.run({ request, mcpServer, workDir, timeoutMs });
+    const task: AgentTask = { request, mcpServer, workDir, timeoutMs };
+    if (scenario.referenceDate !== undefined) task.referenceDate = scenario.referenceDate;
+    if (scenario.reportingDays !== undefined) task.reportingDays = scenario.reportingDays;
+    const transcript = await agent.run(task);
     obtained.transcript = transcript;
     const after = await site.state();
     obtained.site = { before, after };

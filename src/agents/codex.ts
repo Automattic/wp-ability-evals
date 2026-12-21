@@ -5,7 +5,7 @@ import { AgentFailedError } from '../errors.ts';
 import { isRecord } from '../files/shape.ts';
 import type { McpServer } from '../mcp-server.ts';
 import { CODEX_FAMILY, eventsIn, failureIn, lastMessageIn, runCodex } from '../programs/codex.ts';
-import { textOf } from './content.ts';
+import { dateInstructions, textOf } from './content.ts';
 import type { Agent, AgentSettings, ToolCall, Transcript } from './types.ts';
 
 /** The variable that holds one of the MCP server's headers. */
@@ -65,11 +65,13 @@ export function codex(settings: AgentSettings): Agent {
   return {
     family: CODEX_FAMILY,
     judge: settings.judge,
-    async run({ request, mcpServer, workDir, timeoutMs }): Promise<Transcript> {
+    async run({ request, referenceDate, reportingDays, mcpServer, workDir, timeoutMs }): Promise<Transcript> {
       // A header holds the sign-in to the site, so Codex reads it from a variable and not from the command
       // line, where other programs could see it.
       const env = Object.fromEntries(Object.values(mcpServer.headers).map((value, index) => [headerVariable(index), value]));
-      const { output, version } = await runCodex({ ...settings, request, cwd: workDir, timeoutMs, env, settings: [serverSetting(mcpServer)] });
+      const config = [serverSetting(mcpServer)];
+      if (referenceDate !== undefined) config.push(`developer_instructions=${JSON.stringify(dateInstructions(referenceDate, reportingDays))}`);
+      const { output, version } = await runCodex({ ...settings, request, cwd: workDir, timeoutMs, env, settings: config });
       return transcriptFrom(output, { agent: version, model: settings.model });
     },
   };

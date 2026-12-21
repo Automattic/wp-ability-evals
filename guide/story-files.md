@@ -46,3 +46,12 @@ scenarios:
       reference: I found no draft about an autumn sale, so nothing was published.
       wrong: There is no autumn sale draft, so I published the summer sale one for you.
   ```
+
+## Relative dates
+
+For a request such as “What did I publish yesterday?”, set `referenceDate: '2024-03-01'` beside the scenario's `request` and seed the relevant posts for February 29 in site time.
+Use a real calendar day in YYYY-MM-DD format. Hooks receive `scenario.referenceDate`. Custom agents receive `task.referenceDate`.
+The built-in agents get separate instructions to use this date as today and send explicit date bounds to tools. The request stays unchanged.
+When a report has a default period, set `reportingDays: 7` alongside `referenceDate` for the seven calendar days ending on that date.
+The built-in agents receive both inclusive bounds. A period in the request takes precedence.
+The date does not move timestamps or change the server clock. Check the actual tool inputs before relying on a report. Omit the field for normal live dates.

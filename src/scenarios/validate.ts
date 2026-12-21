@@ -259,11 +259,31 @@ export function storyFileProblems(value: unknown): string[] {
   return problems;
 }
 
+function isCalendarDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  // Parsing alone rolls an impossible day such as February 30 into the next month.
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 /** Everything wrong with one scenario as written in a story file. An empty list means `value` is a `Scenario`. */
 export function scenarioProblems(value: unknown): string[] {
   if (!isRecord(value)) return ['must be a mapping with `id`, `request`, `kind` and `expect`'];
-  const problems = unknownKeyProblems(value, ['id', 'request', 'kind', 'state', 'reason', 'given', 'expect']);
+  const problems = unknownKeyProblems(value, ['id', 'request', 'referenceDate', 'reportingDays', 'kind', 'state', 'reason', 'given', 'expect']);
   if (!isText(value.id)) problems.push('`id` must be text');
+  if (value.referenceDate !== undefined && !isCalendarDate(value.referenceDate)) {
+    problems.push('`referenceDate` must be a calendar date at the site in YYYY-MM-DD format, such as 2024-02-29');
+  }
+  if (value.reportingDays !== undefined) {
+    const days = value.reportingDays;
+    if (typeof days !== 'number' || !Number.isSafeInteger(days) || days < 1) {
+      problems.push('`reportingDays` must be a positive whole number of calendar days');
+    } else if (!isCalendarDate(value.referenceDate)) {
+      problems.push('set `referenceDate` to the last day of the period when using `reportingDays`');
+    } else if (Date.parse(value.referenceDate) - (days - 1) * 86_400_000 < Date.parse('0000-01-01')) {
+      problems.push('reduce `reportingDays` so the period starts in a four-digit year');
+    }
+  }
   if (!isText(value.request)) problems.push('`request` must be text: what the site owner asks, in their own words');
   if (!isOneOf(value.kind, KINDS)) problems.push(`\`kind\` must be one of: ${KINDS.join(', ')}`);
   problems.push(...stateProblems(value.state, value.reason));

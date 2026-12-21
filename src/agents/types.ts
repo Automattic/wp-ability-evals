@@ -21,6 +21,10 @@ export interface AgentSettings {
 /** What an agent is asked to do in one trial. */
 export interface AgentTask {
   request: string;
+  /** Optional calendar date at the site (YYYY-MM-DD) for interpreting relative dates. */
+  referenceDate?: string;
+  /** Default reporting period in calendar days, including the reference date. */
+  reportingDays?: number;
   mcpServer: McpServer;
   /** An empty folder outside any repository, made for this trial. The agent starts there and sees no code. */
   workDir: string;
