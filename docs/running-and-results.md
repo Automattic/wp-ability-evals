@@ -78,7 +78,7 @@ Before running any trials, `run` inspects the site's MCP server once using MCP I
 
 Every live run also saves the raw MCP Inspector tool listing to `server.json` in the run folder.
 
-`npx wp-ability-evals site definitions <site> [<ability>...]` reads the same listing without a run and prints the definition of each named ability as the server presents it to an agent: description, annotations and schemas. Without an ability it lists every tool with its description. It is the source to read before writing a scenario for an ability, because the definition an agent is given can differ from the ability's source and from site to site. It ends with an error for an ability the server has no tool for.
+`npx wp-ability-evals site definitions <site> [<ability>...]` reads the same listing without a run and prints the definition of each named ability as the server presents it to an agent: description, annotations and schemas. Without an ability it lists every tool with its description, the lookup tools last and said to be such. It starts the site as a run does, which puts the site back in its clean state, and ends as a run ends: don't use it on a site whose content you still need, or that a run is using. It is the source to read before writing a scenario for an ability, because the definition an agent is given can differ from the ability's source and from site to site. It ends with an error for an ability the server has no tool for. On a server that also has lookup tools, such an ability may still be reached through them: the message says so, and its definition is then read where it is registered.
 
 ## How the agent reaches abilities
 
@@ -162,8 +162,10 @@ npx wp-ability-evals ran --since origin/main
 - **How much:** on one site, every agent of `evals.config.ts` has at least its `trials` number of such trials. Trials on different sites do not add up.
 - **What it does not ask:** that the trials passed. A scenario that fails because of an ability was still run; whether its failure was read and understood is for whoever shares it.
 - It runs nothing and calls no model. It ends with an error when a changed scenario was not run, so a project can call it from a git `pre-push` hook. `--results <dir>` reads saved runs from another folder.
+- It reads the scenarios on disk, not the commits of a push. So a hook that calls it first stops a push when a story file has changes that are not committed, or when the commit being pushed is not the one checked out: otherwise a scenario can be pushed as no agent ran it.
+- A trial that the results folder holds twice, as after `merge` copied it into a merged run there, counts once.
 
-A change to a hook, an extension, a `pack.yaml` or a site file can change results without changing a scenario's text. `ran` does not see those.
+A change to a hook, an extension, a `pack.yaml` or a site file can change results without changing a scenario's text. `ran` does not see those. It reads a pack at the earlier commit from the folder the pack is in now: every scenario of a pack that was moved since counts as new, and the scenarios of a pack that was taken out of `evals.config.ts` are not named as removed.
 
 ## Reading results and using the viewer
 
