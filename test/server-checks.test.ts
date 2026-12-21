@@ -275,8 +275,11 @@ test('site definitions: an ability is found by the name its pack lists, one the 
   assert.equal(named.lines[0], 'core/get-site-info (tool `core-get-site-info`), as the site\'s MCP server presents it:');
   assert.deepEqual(JSON.parse(named.lines[1] ?? ''), { description: 'Returns the site title.', annotations: { readOnlyHint: true }, inputSchema: { type: 'object' } });
 
-  // The lookup tool is no ability, so the list has the one tool that is.
-  assert.deepEqual(definitionLines(tools, [], LOOKUP).lines.slice(1), ['  core-get-site-info: Returns the site title.']);
+  // Without a name, every tool: the one that is an ability, then the lookup tool, said to be one.
+  assert.deepEqual(
+    definitionLines(tools, [], LOOKUP).lines.filter((line) => line.startsWith('  ')),
+    ['  core-get-site-info: Returns the site title.', '  mcp-adapter-execute-ability (runs abilities): Describes what the ability does.'],
+  );
 
   // A server with lookup tools only shows no definition, so every ability asked for is one it could not show.
   const behind = definitionLines([tool('mcp-adapter-execute-ability')], ['core/get-site-info'], LOOKUP);
