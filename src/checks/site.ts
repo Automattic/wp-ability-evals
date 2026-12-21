@@ -104,8 +104,8 @@ function newItems(before: SiteState, after: SiteState, expected: SiteExpectation
   const bindings = new Map<string, string>();
   const fitting = new Map<string, Set<string>>();
   const onlyFitOf = new Map<string, { type: string; key: string; names: string[] }>();
-  const { ordered, problems: differences } = referenceOrder(expected);
-  for (const [type, name, item] of ordered) {
+  const { levels, problems: differences } = referenceOrder(expected);
+  for (const [type, name, item] of levels.flat()) {
     if (!isNew(item)) continue;
     const created = Object.entries(after[type] ?? {}).filter(([key]) =>
       before[type]?.[key] === undefined && (expected[type]?.[key] === undefined || isNew(expected[type]?.[key])),

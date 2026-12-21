@@ -4,6 +4,7 @@ import test from 'node:test';
 import { siteCheckOf } from '../src/checks/site.ts';
 import { scenarioProblems } from '../src/scenarios/validate.ts';
 import type { SiteExpectation } from '../src/scenarios/types.ts';
+import { changesToMake } from '../src/verify/steps.ts';
 
 const ref = (label: string) => ({ $ref: ['folders', label] });
 const expected: SiteExpectation = {
@@ -51,4 +52,21 @@ test('new dependents cannot select one of several targets or reuse an existing t
   assert.equal(siteCheckOf({ folders: { a: folders.a } }, after, site).pass, false);
   assert.equal(siteCheckOf({}, { ...after, folders: { ...folders, b: folders.a } }, site).pass, false);
   assert.equal(siteCheckOf({}, { ...after, documents: { ...after.documents, copy: after.documents.note } }, site).pass, false);
+});
+
+test('verification writes plain keys in dependency order without changing the scenario', () => {
+  assert.deepEqual(changesToMake(expected, before), [
+    { folders: { root: { title: 'Books', parent: '' } } },
+    { folders: { leaf: { title: 'Poetry', parent: 'root' } } },
+    { documents: { note: { folders: ['saved', 'leaf'] } } },
+  ]);
+  assert.equal(siteCheckOf(before, after, expected).pass, true);
+});
+
+test('writers receive targets first even when grouping by type would move a dependent ahead', () => {
+  const mixed = { ...expected, documents: { other: { title: 'Other' }, ...expected.documents } };
+  const writes = changesToMake(mixed, before);
+  const index = (type: string, key: string) => writes.findIndex((write) => write[type]?.[key] !== undefined);
+  assert.ok(index('folders', 'root') < index('folders', 'leaf'));
+  assert.ok(index('folders', 'leaf') < index('documents', 'note'));
 });

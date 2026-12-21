@@ -10,7 +10,7 @@ import type { SiteState } from '../src/entities/types.ts';
 import { SiteChangeFailedError } from '../src/errors.ts';
 import type { SiteChange, SiteExpectation } from '../src/scenarios/types.ts';
 import { isProved, proofLines, summaryLines } from '../src/verify/report.ts';
-import { changeStep, changeStoppedStep, changeToMake, containsStep, labelInUseStep, noChangeStep, rubricStep } from '../src/verify/steps.ts';
+import { changeStep, changeStoppedStep, changesToMake, containsStep, labelInUseStep, noChangeStep, rubricStep } from '../src/verify/steps.ts';
 import type { JudgeGradings, Proof, Step, VerifyResult } from '../src/verify/types.ts';
 
 const HELLO = { title: 'Hello world!', status: 'publish', content: 'Welcome.' };
@@ -45,7 +45,7 @@ const ANNOUNCED: SiteState = {
 };
 
 test('the change the writers make has plain values: a new item under its label, and the texts of `$contains` after what the field starts with', () => {
-  assert.deepEqual(changeToMake(ANNOUNCE_THE_SALE, START), ANNOUNCEMENT_MADE);
+  assert.deepEqual(changesToMake(ANNOUNCE_THE_SALE, START), [ANNOUNCEMENT_MADE]);
 });
 
 const STEPS: { name: string; found: Step | undefined; step: Step }[] = [

@@ -54,18 +54,20 @@ export function relationship(value: unknown): Reference | (Reference | string)[]
 
 /** Visit targets first, so even a chain within one entity type can be written or matched in order. */
 export function referenceOrder(site: SiteExpectation) {
-  const ordered: [string, string, ExpectedItem | 'removed'][] = [];
+  const levels: [string, string, ExpectedItem | 'removed'][][] = [];
   const problems: string[] = [];
   const visiting = new Set<string>();
-  const done = new Set<string>();
-  function visit(type: string, key: string, item: ExpectedItem | 'removed') {
+  const depth = new Map<string, number>();
+  function visit(type: string, key: string, item: ExpectedItem | 'removed'): number {
     const id = JSON.stringify([type, key]);
-    if (done.has(id)) return;
+    const known = depth.get(id);
+    if (known !== undefined) return known;
     if (visiting.has(id)) {
       problems.push(`Break the reference cycle at expect.site.${type}.${key}`);
-      return;
+      return 0;
     }
     visiting.add(id);
+    let level = 0;
     if (item !== 'removed') {
       for (const [field, value] of Object.entries(item)) {
         const link = relationship(value);
@@ -74,17 +76,18 @@ export function referenceOrder(site: SiteExpectation) {
           if (typeof member === 'string') continue;
           const [target, label] = member[REF];
           const found = site[target]?.[label];
-          if (isNew(found)) visit(target, label, found);
+          if (isNew(found)) level = Math.max(level, 1 + visit(target, label, found));
           else problems.push(`expect.site.${type}.${key}.${field} must reference a $new item. Check ${target}.${label}`);
         }
       }
     }
     visiting.delete(id);
-    done.add(id);
-    ordered.push([type, key, item]);
+    depth.set(id, level);
+    (levels[level] ??= []).push([type, key, item]);
+    return level;
   }
   for (const [type, items] of Object.entries(site)) {
     for (const [key, item] of Object.entries(items)) visit(type, key, item);
   }
-  return { ordered, problems };
+  return { levels, problems };
 }

@@ -8,7 +8,7 @@ import type { CheckResult } from '../checks/types.ts';
 import type { SiteState } from '../entities/types.ts';
 import { SiteChangeFailedError, SiteNotPreparedError, messageOf } from '../errors.ts';
 import { isText } from '../files/shape.ts';
-import { containsOf, fieldsOf, isNew } from '../scenarios/operators.ts';
+import { containsOf, fieldsOf, isNew, referenceOrder, relationship, REF } from '../scenarios/operators.ts';
 import type { ExpectedItem, SiteChange, SiteExpectation, StartingContent } from '../scenarios/types.ts';
 import type { Grading, JudgeGradings, Step, StepName } from './types.ts';
 
@@ -83,9 +83,14 @@ export function labelInUseStep(before: SiteState, expected: SiteExpectation): St
  * `$contains` gets its texts, joined by a space. On an item the site starts with they follow the text the
  * field starts with, so that the change adds to the field, as an agent that was asked for the texts would.
  */
-export function changeToMake(expected: SiteExpectation, before: SiteState): SiteChange {
+export function changesToMake(expected: SiteExpectation, before: SiteState): SiteChange[] {
   const made = (type: string, key: string, item: ExpectedItem): Record<string, unknown> => {
     const fields = Object.entries(fieldsOf(item)).map(([field, value]) => {
+      const link = relationship(value);
+      if (link) {
+        const keys = Array.isArray(link) ? link.map((v) => typeof v === 'string' ? v : v[REF][1]) : link[REF][1];
+        return [field, keys];
+      }
       const texts = containsOf(value);
       if (texts === undefined) return [field, value];
       const current = before[type]?.[key]?.[field];
@@ -93,11 +98,14 @@ export function changeToMake(expected: SiteExpectation, before: SiteState): Site
     });
     return Object.fromEntries(fields);
   };
-  const changes = Object.entries(expected).map(([type, items]) => {
-    const ofType = Object.entries(items).map(([key, item]) => [key, item === 'removed' ? item : made(type, key, item)]);
-    return [type, Object.fromEntries(ofType)];
+  // Writers receive items grouped by type. Separate dependency levels so regrouping cannot move a child before its parent.
+  return referenceOrder(expected).levels.map((level) => {
+    const byType = Map.groupBy(level, ([type]) => type);
+    return Object.fromEntries(Array.from(byType, ([type, entries]) => {
+      const items = entries.map(([, key, item]) => [key, item === 'removed' ? item : made(type, key, item)]);
+      return [type, Object.fromEntries(items)];
+    }));
   });
-  return Object.fromEntries(changes);
 }
 
 /**
