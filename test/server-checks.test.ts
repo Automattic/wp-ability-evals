@@ -11,6 +11,7 @@ import { verdictFor } from '../src/runner/verdict.ts';
 import type { Scenario } from '../src/scenarios/types.ts';
 import { hasProblem } from '../src/server-checks/check.ts';
 import { compareWithPacks } from '../src/server-checks/compare.ts';
+import { definitionLines } from '../src/server-checks/definitions.ts';
 import { parseToolsOutput } from '../src/server-checks/inspector.ts';
 import { scenariosLeftOut } from '../src/server-checks/left-out.ts';
 import type { DefinitionFinding, ListedServer, ListedTool, ServerFindings } from '../src/server-checks/types.ts';
@@ -262,3 +263,22 @@ for (const { name, findings, problem, verdicts } of RUNS) {
     assert.equal(hasProblem(findings, SCENARIOS), problem);
   });
 }
+
+test('site definitions: an ability is found by the name its pack lists, one the server lacks is named, and lookup tools show none', () => {
+  const tools: ListedTool[] = [
+    { name: 'core-get-site-info', description: 'Returns the site title.', annotations: { readOnlyHint: true }, inputSchema: { type: 'object' } },
+    tool('mcp-adapter-execute-ability'),
+  ];
+
+  const named = definitionLines(tools, ['core/get-site-info', 'core/update-site-title'], LOOKUP);
+  assert.deepEqual(named.missing, ['core/update-site-title']);
+  assert.equal(named.lines[0], 'core/get-site-info (tool `core-get-site-info`), as the site\'s MCP server presents it:');
+  assert.deepEqual(JSON.parse(named.lines[1] ?? ''), { description: 'Returns the site title.', annotations: { readOnlyHint: true }, inputSchema: { type: 'object' } });
+
+  // The lookup tool is no ability, so the list has the one tool that is.
+  assert.deepEqual(definitionLines(tools, [], LOOKUP).lines.slice(1), ['  core-get-site-info: Returns the site title.']);
+
+  // A server with lookup tools only shows no definition, so every ability asked for is one it could not show.
+  const behind = definitionLines([tool('mcp-adapter-execute-ability')], ['core/get-site-info'], LOOKUP);
+  assert.deepEqual(behind.missing, ['core/get-site-info']);
+});

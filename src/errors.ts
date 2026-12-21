@@ -136,6 +136,16 @@ export class NothingToRunError extends Error {
   }
 }
 
+/** `ran` could not find the commit to compare the project with. */
+export class NotComparedError extends Error {
+  constructor(since: string, reason: string) {
+    super(
+      `The project could not be compared with \`${since}\`: ${reason}. Run the command in the project's git repository, and name a commit, branch or tag it has, such as the branch the change will be merged into.`,
+    );
+    this.name = 'NotComparedError';
+  }
+}
+
 /** An agent can't run as it is set up, for example its API key is missing. */
 export class AgentNotReadyError extends Error {
   constructor(reason: string) {

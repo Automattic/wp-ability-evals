@@ -10,6 +10,7 @@ How `verify` proves scenarios without an agent, how live runs execute and judge 
 - [How the agent reaches abilities](#how-the-agent-reaches-abilities)
 - [Judges and multi-trial verdicts](#judges-and-multi-trial-verdicts)
 - [Splitting runs with `--shard` and `merge`](#splitting-runs-with---shard-and-merge)
+- [Checking that changed scenarios were run (`ran`)](#checking-that-changed-scenarios-were-run-ran)
 - [Reading results and using the viewer](#reading-results-and-using-the-viewer)
 
 ## Proving a scenario without an agent (`verify`)
@@ -76,6 +77,8 @@ Before running any trials, `run` inspects the site's MCP server once using MCP I
 - **Ability definition findings:** Checks each listed ability for schema portability (`--strict`), missing descriptions, and contradictory `readOnlyHint` annotations relative to the pack's `reads`/`writes` lists. `error`-severity findings fail `site check`; `warning`-severity findings are reported without failing. During `run`, definition findings are recorded in `run.json` without skipping trials.
 
 Every live run also saves the raw MCP Inspector tool listing to `server.json` in the run folder.
+
+`npx wp-ability-evals site definitions <site> [<ability>...]` reads the same listing without a run and prints the definition of each named ability as the server presents it to an agent: description, annotations and schemas. Without an ability it lists every tool with its description. It is the source to read before writing a scenario for an ability, because the definition an agent is given can differ from the ability's source and from site to site. It ends with an error for an ability the server has no tool for.
 
 ## How the agent reaches abilities
 
@@ -145,6 +148,22 @@ npx wp-ability-evals merge --out ./results ./shard-1/2026-11-23T03-00-00Z ./shar
 ```
 
 `merge` validates that all sources share the same `site` and `trialsPerScenario` with no duplicate `(scenario, agent, trial)` entries, copies all trial JSON files and `server.json`, merges model records, and recomputes per-scenario verdicts across every agent.
+
+## Checking that changed scenarios were run (`ran`)
+
+A proof shows that a scenario's checks can pass and fail. It does not show that an agent can do the task, or fails it for the reason the scenario was written for. So a new or changed scenario is run before it is shared, and `ran` checks that it was:
+
+```bash
+npx wp-ability-evals ran --since origin/main
+```
+
+- **What changed:** each story file of the project's packs is read from git at the commit where the current branch left `--since`, and compared with the files on disk, committed or not. A scenario changed when its request, kind, starting content (its story's `given` included) or expectation differs, or when it is new. A change of `state` or `reason` alone changes nothing an agent is given, so it does not count. Scenarios that were removed are listed in a note.
+- **What counts as run:** a saved trial that was judged, passed or failed, whose file holds the scenario exactly as it is now. A trial that could not be judged or was not run does not count, and neither does a trial of a run that did not end.
+- **How much:** on one site, every agent of `evals.config.ts` has at least its `trials` number of such trials. Trials on different sites do not add up.
+- **What it does not ask:** that the trials passed. A scenario that fails because of an ability was still run; whether its failure was read and understood is for whoever shares it.
+- It runs nothing and calls no model. It ends with an error when a changed scenario was not run, so a project can call it from a git `pre-push` hook. `--results <dir>` reads saved runs from another folder.
+
+A change to a hook, an extension, a `pack.yaml` or a site file can change results without changing a scenario's text. `ran` does not see those.
 
 ## Reading results and using the viewer
 

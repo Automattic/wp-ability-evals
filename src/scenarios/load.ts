@@ -40,7 +40,7 @@ function idProblems(id: string | undefined, idPrefix: string, earlierIds: Set<st
 }
 
 /** The scenario with its full starting content: its story's `given` joined with its own. No item is in both. */
-function withStoryGiven(scenario: Scenario, storyGiven: StartingContent | undefined): Scenario {
+export function withStoryGiven(scenario: Scenario, storyGiven: StartingContent | undefined): Scenario {
   if (storyGiven === undefined) return scenario;
   const own = scenario.given ?? {};
   const types = new Set([...Object.keys(storyGiven), ...Object.keys(own)]);

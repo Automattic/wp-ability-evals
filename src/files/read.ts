@@ -19,6 +19,11 @@ async function textOf(file: string): Promise<string> {
   }
 }
 
+/** YAML text as plain values, for text that is not a file of the project, such as a file of an earlier commit. Throws when it is not YAML. */
+export function parseYaml(text: string): unknown {
+  return parse(text) as unknown;
+}
+
 /** The file's content as plain values. A file that is missing or is not YAML is a problem in the project. */
 export async function readYamlFile(file: string): Promise<unknown> {
   const text = await textOf(file);
