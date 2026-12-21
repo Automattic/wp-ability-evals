@@ -26,9 +26,11 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Exit codes that count as success in addition to 0, for programs whose exit code reports a finding (such as MCP Inspector's `--strict`, exit 6). */
   okCodes?: number[];
+  /** Return what the program printed as it is, for output whose first or last blank lines mean something, such as a file's content. */
+  verbatim?: boolean;
 }
 
-/** What the program printed, trimmed. Throws `CommandFailedError` if it can't start or ends with an error. */
+/** What the program printed, trimmed unless `verbatim` is set. Throws `CommandFailedError` if it can't start or ends with an error. */
 export async function run(command: string, args: string[], options: RunOptions = {}): Promise<string> {
   const input = options.inputFile ? await open(options.inputFile, 'r') : undefined;
   const output = options.outputFile ? await open(options.outputFile, 'w') : undefined;
@@ -78,7 +80,7 @@ export async function run(command: string, args: string[], options: RunOptions =
       child.on('close', (code) => {
         clearTimeout(timer);
         clearTimeout(forceTimer);
-        if (!timedOut && (code === 0 || (code !== null && options.okCodes?.includes(code) === true))) return resolve(printed.trim());
+        if (!timedOut && (code === 0 || (code !== null && options.okCodes?.includes(code) === true))) return resolve(options.verbatim === true ? printed : printed.trim());
         const stopped = `it did not end within ${Math.round((options.timeoutMs ?? 0) / 1000)} seconds and was stopped`;
         // Some programs report their error on the output stream, so its end stands in when the error stream is empty.
         const said = complaints.trim() || printed.trim().slice(-500) || `it ended with exit code ${code}`;

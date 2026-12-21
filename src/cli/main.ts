@@ -14,11 +14,15 @@ import { loadProject } from '../project/load.ts';
 import { sameFamilyNotices } from '../project/judges.ts';
 import { parseShard, siteOf } from '../project/site.ts';
 import type { Project } from '../project/types.ts';
+import { changedSince } from '../ran/changed.ts';
+import { ranLines, ranScenarios } from '../ran/ran.ts';
+import { savedTrialsOf } from '../ran/saved.ts';
 import { mergeRuns } from '../results/merge.ts';
 import type { TrialResult } from '../results/types.ts';
 import { summarize } from '../results/write.ts';
 import { run } from '../runner/run.ts';
-import { checkServer, findingLines, hasProblem } from '../server-checks/check.ts';
+import { checkServer, findingLines, hasProblem, inspectServer } from '../server-checks/check.ts';
+import { definitionLines } from '../server-checks/definitions.ts';
 import type { ServerFindings } from '../server-checks/types.ts';
 import type { Site } from '../sites/types.ts';
 import { isProved, proofLines, summaryLines } from '../verify/report.ts';
@@ -26,13 +30,14 @@ import { verify } from '../verify/verify.ts';
 import { exportViewer } from '../viewer/export.ts';
 import { startViewer } from '../viewer/server.ts';
 
-const SITE_USAGE = 'wp-ability-evals site <start|check|state|reset|stop|remove> <name>';
+const SITE_USAGE = 'wp-ability-evals site <start|check|definitions|state|reset|stop|remove> <name> [<ability>...]';
 const VIEW_USAGE = 'wp-ability-evals view [--port <number>] [--export <folder>] [--results <folder>]';
 // A port few programs use, so the viewer's address stays the same from one day to the next.
 const VIEW_PORT = 4400;
 const RUN_USAGE = 'wp-ability-evals run --site <name> --agent <name> [--agent <name>] [--filter <text>] [--shard <index>/<total>] [--trials <number>]';
 const MERGE_USAGE = 'wp-ability-evals merge --out <results-folder> <run-folder> [<run-folder>...]';
 const UPDATE_USAGE = 'wp-ability-evals update [--overwrite]';
+const RAN_USAGE = 'wp-ability-evals ran --since <commit> [--results <folder>]';
 const VERIFY_USAGE = 'wp-ability-evals verify --site <name> [--filter <text>] [--shard <index>/<total>] [--no-judges]';
 
 const USAGE = `Usage: wp-ability-evals <command> [options]
@@ -50,6 +55,9 @@ Commands:
   verify                Prove scenarios on a site without an agent, starting the site if needed: the
                         starting content, the site check and the answer. Grading the answers next to a
                         rubric spends each judge's plan or API credit, unless --no-judges leaves it out
+  ran                   Check that every scenario added or changed since a commit was run as it is now:
+                        by every agent of evals.config.ts, its number of trials each, on one site, in the
+                        saved runs. It runs nothing, and ends with an error when one was not
   view                  Show the coverage of the abilities and the saved runs in a browser, on this
                         machine. It runs until stopped with Ctrl+C
   list                  List the packs, their stories and each story's scenarios with their kind, their
@@ -62,6 +70,10 @@ Commands:
                                   compare them with its packs: the abilities the packs list that the site
                                   lacks, the site's tools that no pack lists, and problems in the listed
                                   abilities' definitions (schema portability, descriptions, annotations). A run does this first
+                          definitions  start it as a run does and print the definition of each ability
+                                  named after the site, as its MCP server presents it to an agent: the
+                                  description, the annotations and the schemas. Without an ability, list
+                                  every tool of the server with its description
                           state   print what is on it, as the entity types of its packs read it
                           reset   put it back at its marked start: as the last start or run left it for
                                   its trials
@@ -88,6 +100,11 @@ Options for verify:
   --shard <n>/<m>   Prove only slice n of m (1-based round-robin)
   --no-judges       Leave out the grading of the answers next to a rubric, which is the one step that
                     calls a model
+
+Options for ran:
+  --since <commit>  A commit, branch or tag, such as the branch the change will be merged into. The
+                    project is compared with the commit where the current branch left it
+  --results <dir>   Read saved runs from this folder instead of resultsDir in evals.config.ts
 
 Options for view:
   --port <number>   The port to serve the page on (default: ${VIEW_PORT})
@@ -175,8 +192,8 @@ async function validate(): Promise<void> {
   if (notice !== undefined) console.log(notice);
 }
 
-async function site(action: string | undefined, name: string | undefined): Promise<void> {
-  const known = action === 'start' || action === 'check' || action === 'state' || action === 'reset' || action === 'stop' || action === 'remove';
+async function site(action: string | undefined, name: string | undefined, abilities: string[]): Promise<void> {
+  const known = action === 'start' || action === 'check' || action === 'definitions' || action === 'state' || action === 'reset' || action === 'stop' || action === 'remove';
   if (!known || name === undefined) throw new UsageError(SITE_USAGE);
   const project = await loadProject(process.cwd());
   const target = siteOf(project, name);
@@ -189,6 +206,8 @@ async function site(action: string | undefined, name: string | undefined): Promi
     console.log(`Site ${name} is ready${ran === 0 ? '' : `, with ${counted(ran, 'before-run hook')} run on it`}. Its MCP server: ${server.url}`);
   } else if (action === 'check') {
     await checkSite(project, target, name);
+  } else if (action === 'definitions') {
+    await siteDefinitions(project, target, name, abilities);
   } else if (action === 'state') {
     console.log(JSON.stringify(await target.state(), null, 2));
   } else if (action === 'reset') {
@@ -221,6 +240,32 @@ async function checkSite(project: Project, target: Site, name: string): Promise<
   const findings = checked.findings ?? { outcome: 'unreadable', reason: 'The server checks did not run.' };
   for (const line of [...findingLines(findings, scenarios), ...problems]) console.log(line);
   if (hasProblem(findings, scenarios) || problems.length > 0) process.exitCode = 1;
+}
+
+/**
+ * `site definitions`: the site started as a run starts it, its server read as the server checks read it, and
+ * the run on the site ended as a run ends. It ends with an error when the server could not be read or has no
+ * tool for an ability that was named.
+ */
+async function siteDefinitions(project: Project, target: Site, name: string, abilities: string[]): Promise<void> {
+  const { hooks, trials } = project.config;
+  const setup = { startedAt: new Date().toISOString(), site: name, agents: [], trialsPerScenario: trials };
+  const server = await startRunOn(target, hooks, setup);
+  // Set by the work on the site, which `endRunOn` runs before it ends the run.
+  const read: { inspected?: Awaited<ReturnType<typeof inspectServer>> } = {};
+  const packs = project.packs.filter((pack) => target.packs.includes(pack.name));
+  const problems = await endRunOn(target, hooks, setup, project.sites[name]?.afterRun ?? 'keep', async () => {
+    read.inspected = await inspectServer(server, packs);
+  });
+  const { findings, snapshot } = read.inspected ?? { findings: { outcome: 'unreadable' as const, reason: 'The server was not read.' } };
+  if (snapshot === undefined) {
+    for (const line of [...findingLines(findings, []), ...problems]) console.log(line);
+    process.exitCode = 1;
+    return;
+  }
+  const { lines, missing } = definitionLines(snapshot.tools, abilities, server.lookup);
+  for (const line of [...lines, ...problems]) console.log(line);
+  if (missing.length > 0 || problems.length > 0) process.exitCode = 1;
 }
 
 function trialLine(trial: TrialResult): string {
@@ -296,6 +341,27 @@ async function verifyScenarios(args: string[]): Promise<void> {
   if (!isProved(result)) process.exitCode = 1;
 }
 
+/**
+ * `ran`: the scenarios added or changed since a commit, each with the saved trials that ran it as it is now.
+ * It ends with an error when one of them was not run by every agent, so that it can stop a push.
+ */
+async function ran(args: string[]): Promise<void> {
+  let values;
+  try {
+    ({ values } = parseArgs({ args, options: { since: { type: 'string' }, results: { type: 'string' } } }));
+  } catch {
+    throw new UsageError(RAN_USAGE);
+  }
+  if (values.since === undefined || values.since.trim() === '' || values.results?.trim() === '') throw new UsageError(RAN_USAGE);
+  const { config, packs, dir } = await loadProject(process.cwd());
+  const agents = Object.keys(config.agents);
+  const changes = await changedSince(packs, values.since, dir);
+  const saved = await savedTrialsOf(changes.changed, values.results === undefined ? config.resultsDir : resolve(values.results));
+  const results = ranScenarios(changes.changed, saved, agents, config.trials);
+  console.log(ranLines(changes, results, agents, config.trials, values.since).join('\n'));
+  if (results.some((result) => !result.ran)) process.exitCode = 1;
+}
+
 async function view(args: string[]): Promise<void> {
   let values;
   try {
@@ -331,10 +397,11 @@ async function main(args: string[]): Promise<void> {
   if (command === 'update') return update(args.slice(1));
   if (command === 'list') return list();
   if (command === 'validate') return validate();
-  if (command === 'site') return site(args[1], args[2]);
+  if (command === 'site') return site(args[1], args[2], args.slice(3));
   if (command === 'run') return runScenarios(args.slice(1));
   if (command === 'merge') return merge(args.slice(1));
   if (command === 'verify') return verifyScenarios(args.slice(1));
+  if (command === 'ran') return ran(args.slice(1));
   if (command === 'view') return view(args.slice(1));
   console.error(`Unknown command: ${command}\n\n${USAGE}`);
   process.exitCode = 1;

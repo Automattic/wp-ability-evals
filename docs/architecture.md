@@ -82,9 +82,10 @@ Dependencies point strictly downward in this table. Nothing imports `runner`, `v
 | `agents/` | Built-in agent adapters (`claude-code`, `codex`) and `Agent` contract | `files`, `mcp-server`, `process`, `programs` |
 | `judge/` | Built-in rubric judges (`claude`, `codex`) and `Judge` contract | `files`, `process`, `programs` |
 | `checks/` | Site, ability, tool, and answer checks plus check registry | `files`, `scenarios`, `packs`, `entities`, `mcp-server`, `agents` (types), `judge` |
-| `server-checks/` | MCP Inspector tool listing (`--strict`), pack comparison, ability definition findings, `server.json` snapshot, and skipped-scenario resolution | `files`, `mcp-server`, `process`, `scenarios`, `packs` (types) |
+| `server-checks/` | MCP Inspector tool listing (`--strict`), pack comparison, ability definition findings, the definitions `site definitions` prints, `server.json` snapshot, and skipped-scenario resolution | `files`, `mcp-server`, `process`, `scenarios`, `packs` (types) |
 | `results/` | Run/trial JSON contracts, incremental trial saving, `server.json` / `run.json` writing, reading, summaries, and `merge` | `scenarios`, `entities` (types), `checks`, `agents` (types), `server-checks` (types) |
 | `coverage/` | Per-ability coverage and trend calculation from latest scenario verdicts | `packs` (types), `scenarios`, `checks`, `results`, `server-checks`, `agents` (types) |
+| `ran/` | Scenarios added, changed or removed since a commit (read from git), the saved trials that ran them as they are now, and the `ran` decision and report | `files`, `process`, `scenarios`, `packs` (types), `results` |
 | `hooks/` | Six lifecycle points, `runHooks`, `startRunOn` / `endRunOn`, `startTrial`, and `createGiven` | `files`, `mcp-server`, `scenarios`, `entities` (types), `sites`, `checks`, `results` |
 | `config/` | Project settings (`Config`), validation, and extension points | `files`, `agents`, `entities`, `sites`, `judge`, `hooks` (types) |
 | `project/` | Full project loading, cross-file validation, site construction, scenario filtering/sharding (`scenariosOn`), and judge lookup | `config`, `packs`, `scenarios`, `entities`, `sites`, `agents` (types), `judge` (types) |
@@ -92,7 +93,7 @@ Dependencies point strictly downward in this table. Nothing imports `runner`, `v
 | `verify/` | Agent-free scenario proofs: pure step decisions (`steps.ts`), runner, and report formatting | everything above except `runner` |
 | `init/` | Project scaffolding (`init`) and hash-checked guide/skill syncing (`update`) from `template/`, `skills/`, and `guide/` | `config` |
 | `viewer/` | Local read-only HTTP server (`server.ts`) and self-contained static exporter (`export.ts`) | `results`, `coverage`, `packs` (types) |
-| `cli/` | Command parsing (`main.ts`) and subcommand dispatch | `runner`, `verify`, `project`, `results`, `hooks`, `init`, `viewer`, `server-checks`, `coverage` |
+| `cli/` | Command parsing (`main.ts`) and subcommand dispatch | `runner`, `verify`, `project`, `results`, `hooks`, `init`, `viewer`, `server-checks`, `coverage`, `ran` |
 | `index.ts` | Public package surface for downstream projects | re-exports only |
 
 The browser viewer lives outside `src/` in `viewer/` at the repository root and is bundled by `scripts/build-viewer.mjs` (esbuild) into `dist/viewer/page/`. It imports only types re-exported from `src/results/types.ts`.

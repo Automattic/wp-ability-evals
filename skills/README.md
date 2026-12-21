@@ -4,7 +4,7 @@ Skills that teach an agent how to work with the evals. `init` copies every folde
 
 | Skill | What it does |
 | --- | --- |
-| `add-evals` | Drives adding evals: the story with the person, the scenarios made from it, `validate` and `verify`, a run when the person asks for one, and reading its result. It stops for the person after the story, after the scenarios and before anything that spends their plan. |
+| `add-evals` | Drives adding evals: what the ability is meant to do, read from its definition and source and agreed with the person, the story with the person, the scenarios made from both, `validate` and `verify`, the run that makes a scenario done, and reading its result. It stops for the person after the ability's brief, after the story, after the scenarios and before anything that spends their plan, unless the project's rules already allow that. |
 
 ## What goes in a skill
 
@@ -14,7 +14,7 @@ Skills that teach an agent how to work with the evals. `init` copies every folde
 
 A skill is for the people and agents who write evals. An agent under test never gets one, unless a scenario adds it on purpose.
 
-`add-evals` was written from the design of the story format and from the skill of the first harness, before it was tried on a fresh agent. Its first trial is the evals project for `WordPress/abilities`.
+`add-evals` was written from the design of the story format and from the skill of the first harness, before it was tried on a fresh agent. Its first trial is the evals project for `WordPress/abilities`. The step on the ability, the rule on where an expected fact comes from and the run before sharing were added after an agent, following the skill, changed ten failing scenarios from what trials had returned and shared them without a run: of the ten, one still failed for both agents and four could not run where they were tried.
 
 ## Not written yet
 
