@@ -6,6 +6,7 @@ import { open } from 'node:fs/promises';
 import { CommandFailedError } from './errors.ts';
 
 const ERROR_STREAM = 2;
+const SHUTDOWN_GRACE_MS = 1000;
 
 export interface RunOptions {
   cwd?: string;
@@ -40,8 +41,8 @@ export async function run(command: string, args: string[], options: RunOptions =
       let printed = '';
       let complaints = '';
       let timedOut = false;
-      const timer = options.timeoutMs === undefined ? undefined : setTimeout(() => {
-        timedOut = true;
+      let forceTimer: ReturnType<typeof setTimeout> | undefined;
+      const forceStop = (): void => {
         // Shell scripts can leave descendants holding pipes and modifying the site. Stop their whole group.
         try {
           if (options.shell && child.pid && process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL');
@@ -59,15 +60,24 @@ export async function run(command: string, args: string[], options: RunOptions =
         child.stdout?.destroy();
         child.stderr?.destroy();
         reject(new CommandFailedError(command, args, `it did not end within ${Math.round((options.timeoutMs ?? 0) / 1000)} seconds and was stopped`));
+      };
+      const timer = options.timeoutMs === undefined ? undefined : setTimeout(() => {
+        timedOut = true;
+        if (options.shell) return forceStop();
+        // Agents and other direct commands may flush output or clean up on SIGTERM. Bound that grace period.
+        forceTimer = setTimeout(forceStop, SHUTDOWN_GRACE_MS);
+        child.kill('SIGTERM');
       }, options.timeoutMs);
       child.stdout?.setEncoding('utf8').on('data', (text: string) => (printed += text));
       child.stderr?.setEncoding('utf8').on('data', (text: string) => (complaints += text));
       child.on('error', (error) => {
         clearTimeout(timer);
+        clearTimeout(forceTimer);
         reject(new CommandFailedError(command, args, error.message));
       });
       child.on('close', (code) => {
         clearTimeout(timer);
+        clearTimeout(forceTimer);
         if (!timedOut && (code === 0 || (code !== null && options.okCodes?.includes(code) === true))) return resolve(printed.trim());
         const stopped = `it did not end within ${Math.round((options.timeoutMs ?? 0) / 1000)} seconds and was stopped`;
         // Some programs report their error on the output stream, so its end stands in when the error stream is empty.
