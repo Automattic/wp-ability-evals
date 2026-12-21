@@ -3,12 +3,11 @@
 // The same comparison says, before a trial, whether the site starts as the scenario declares.
 //
 // A scenario names an item by its key, or marks it `$new` where the site chooses the key: such an item is
-// found by its fields among the items that were created. A field is compared with a plain value, or by the
-// texts it contains (`$contains`).
+// found by its fields among the items that were created. Fields can also refer to the keys of those items.
 
 import type { SiteState } from '../entities/types.ts';
-import { containsOf, fieldsOf, isNew } from '../scenarios/operators.ts';
-import type { ExpectedItem, SiteExpectation, StartingContent } from '../scenarios/types.ts';
+import { containsOf, fieldsOf, isNew, referenceOrder, relationship, REF } from '../scenarios/operators.ts';
+import type { SiteExpectation, StartingContent } from '../scenarios/types.ts';
 import { textsMissingFrom } from './answer.ts';
 import type { Check, CheckResult } from './types.ts';
 
@@ -52,12 +51,26 @@ function asText(value: unknown): string {
 }
 
 /** What is not as it should be in the fields of one item, one entry per field, without the item's name. */
-function fieldDifferences(was: Record<string, unknown> | undefined, now: Record<string, unknown>, want: Record<string, unknown>): string[] {
+function fieldDifferences(was: Record<string, unknown> | undefined, now: Record<string, unknown>, want: Record<string, unknown>, bindings: Map<string, string>): string[] {
   const differences: string[] = [];
   for (const field of new Set([...Object.keys(now), ...Object.keys(want)])) {
     // Of an item that was not on the site before, only the fields the scenario names are checked.
     if (was === undefined && !(field in want)) continue;
     // Only what the scenario writes can be an operator. A value the site reported before never is.
+    const link = relationship(want[field]);
+    if (link) {
+      const actual = now[field];
+      const keys = (Array.isArray(link) ? link : [link]).map((member) =>
+        typeof member === 'string' ? member : bindings.get(JSON.stringify(member[REF])),
+      );
+      const matches = Array.isArray(link)
+        ? Array.isArray(actual) && actual.length === keys.length && new Set(keys).size === keys.length && keys.every((key) => actual.includes(key))
+        : actual === keys[0];
+      if (keys.includes(undefined) || !matches) {
+        differences.push(`${field} is ${JSON.stringify(actual)}, expected ${JSON.stringify(want[field])} (keys ${JSON.stringify(keys)})`);
+      }
+      continue;
+    }
     const texts = field in want ? containsOf(want[field]) : undefined;
     if (texts !== undefined) {
       const missing = textsMissingFrom(asText(now[field]), texts);
@@ -79,50 +92,51 @@ function described(fields: Record<string, unknown>): string {
   return each.join(', ');
 }
 
-/** What was found for the items of one entity type that a scenario marks `$new`. */
-interface NewItems {
-  /** The keys of the created items that fit one of them. Such an item is not reported as one the scenario does not expect. */
-  fitting: Set<string>;
-  /** One line for each marked item that is not exactly one created item, and for each created item that would have to be two. */
-  differences: string[];
-}
-
 /**
- * Looks for each item that a scenario marks `$new` among the created items, by its fields: a plain value must
- * be equal, and the texts of a `$contains` contained. `labelled` holds those items by their label, and
- * `created` the items that are on the site now, were not before, and are not expected under their own key.
+ * Match referenced labels first. Only previously absent keys without a literal expectation are candidates.
+ * A dependent item cannot disambiguate its target.
  *
  * A label stands for exactly one created item, and a created item for one label. Each label is decided on its
  * own, against every created item, so neither the order of the file nor the order of the site changes the
  * result. Where no item fits, several fit, or two labels are left with the same item, the reason names them.
  */
-function newItems(type: string, labelled: [string, ExpectedItem][], created: [string, Record<string, unknown>][]): NewItems {
-  const fitting = new Set<string>();
-  const differences: string[] = [];
-  // The labels that each created item is the only fit of.
-  const onlyFitOf = new Map<string, string[]>();
-  for (const [name, item] of labelled) {
+function newItems(before: SiteState, after: SiteState, expected: SiteExpectation) {
+  const bindings = new Map<string, string>();
+  const fitting = new Map<string, Set<string>>();
+  const onlyFitOf = new Map<string, { type: string; key: string; names: string[] }>();
+  const { ordered, problems: differences } = referenceOrder(expected);
+  for (const [type, name, item] of ordered) {
+    if (!isNew(item)) continue;
+    const created = Object.entries(after[type] ?? {}).filter(([key]) =>
+      before[type]?.[key] === undefined && (expected[type]?.[key] === undefined || isNew(expected[type]?.[key])),
+    );
     const fields = fieldsOf(item);
-    const tried = created.map(([key, found]) => ({ key, misfits: fieldDifferences(undefined, found, fields) }));
+    const tried = created.map(([key, found]) => ({ key, misfits: fieldDifferences(undefined, found, fields, bindings) }));
     const fits = tried.filter(({ misfits }) => misfits.length === 0).map(({ key }) => key);
-    for (const key of fits) fitting.add(key);
+    const accounted = fitting.get(type) ?? new Set<string>();
+    for (const key of fits) accounted.add(key);
+    fitting.set(type, accounted);
     const [only] = fits;
     if (fits.length > 1) {
       differences.push(`${type} ${name}: expected one new item with ${described(fields)}, but ${fits.length} created items fit: ${fits.join(', ')}`);
     } else if (only !== undefined) {
-      onlyFitOf.set(only, [...(onlyFitOf.get(only) ?? []), name]);
+      bindings.set(JSON.stringify([type, name]), only);
+      const id = JSON.stringify([type, only]);
+      const match = onlyFitOf.get(id) ?? { type, key: only, names: [] };
+      match.names.push(name);
+      onlyFitOf.set(id, match);
     } else {
       const others = tried.map(({ key, misfits }) => `${key} (${misfits.join(', ')})`);
       const among = others.length > 0 ? ` among the created items: ${others.join(', ')}` : '';
       differences.push(`${type} ${name}: expected a new item with ${described(fields)}, but found none${among}`);
     }
   }
-  for (const [key, names] of onlyFitOf) {
+  for (const { type, key, names } of onlyFitOf.values()) {
     if (names.length > 1) {
       differences.push(`${type} ${key}: the only created item that fits each of the new items ${names.join(', ')}, and a created item can be only one of them`);
     }
   }
-  return { fitting, differences };
+  return { fitting, differences, bindings };
 }
 
 /**
@@ -131,17 +145,13 @@ function newItems(type: string, labelled: [string, ExpectedItem][], created: [st
  * is how an item reads that appeared or went without being named.
  */
 export function siteDifferences(before: SiteState, after: SiteState, expected: SiteExpectation = {}, words: Words = AFTER_A_TRIAL): string[] {
-  const differences: string[] = [];
+  const { fitting, differences, bindings } = newItems(before, after, expected);
   for (const type of new Set([...Object.keys(before), ...Object.keys(after), ...Object.keys(expected)])) {
     const was = before[type] ?? {};
     const now = after[type] ?? {};
     const items = Object.entries(expected[type] ?? {});
     // The key of an item marked `$new` is a label, which is not looked for on the site: the item is found by its fields.
     const want = Object.fromEntries(items.filter(([, item]) => !isNew(item)));
-    const labelled = items.filter((entry): entry is [string, ExpectedItem] => isNew(entry[1]));
-    const created = Object.entries(now).filter(([key]) => was[key] === undefined && want[key] === undefined);
-    const fresh = newItems(type, labelled, created);
-    differences.push(...fresh.differences);
     for (const key of new Set([...Object.keys(was), ...Object.keys(now), ...Object.keys(want)])) {
       const label = `${type} ${key}`;
       const [itemWas, itemNow, itemWant] = [was[key], now[key], want[key]];
@@ -153,9 +163,9 @@ export function siteDifferences(before: SiteState, after: SiteState, expected: S
         differences.push(itemWas === undefined ? `${label}: expected, but not found` : `${label}: ${words.gone}`);
       } else if (itemWas === undefined && itemWant === undefined) {
         // A created item that fits an item marked `$new` is accounted for: it is that item, or named where the fit is not one to one.
-        if (!fresh.fitting.has(key)) differences.push(`${label}: ${words.extra}`);
+        if (!fitting.get(type)?.has(key)) differences.push(`${label}: ${words.extra}`);
       } else {
-        differences.push(...fieldDifferences(itemWas, itemNow, itemWant ?? {}).map((difference) => `${label}: ${difference}`));
+        differences.push(...fieldDifferences(itemWas, itemNow, itemWant ?? {}, bindings).map((difference) => `${label}: ${difference}`));
       }
     }
   }

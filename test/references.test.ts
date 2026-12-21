@@ -1,0 +1,54 @@
+// A folder's key is chosen by the site. Check the entire path and its use by documents.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { siteCheckOf } from '../src/checks/site.ts';
+import { scenarioProblems } from '../src/scenarios/validate.ts';
+import type { SiteExpectation } from '../src/scenarios/types.ts';
+
+const ref = (label: string) => ({ $ref: ['folders', label] });
+const expected: SiteExpectation = {
+  documents: { note: { folders: { $members: ['saved', ref('leaf')] } } },
+  folders: {
+    leaf: { $new: true, title: 'Poetry', parent: ref('root') },
+    root: { $new: true, title: 'Books', parent: '' },
+  },
+};
+const before = { documents: { note: { folders: ['saved'] } } };
+const folders = { a: { title: 'Poetry', parent: '01' }, '01': { title: 'Books', parent: '' } };
+const after = { documents: { note: { folders: ['a', 'saved'] } }, folders };
+const problems = (site: SiteExpectation) => scenarioProblems({ id: 'a/b/c', kind: 'write', request: 'File it', expect: { site } });
+
+test('references use exact new keys in any declaration order and require exactly the listed members', () => {
+  assert.deepEqual(problems(expected), []);
+  assert.equal(siteCheckOf(before, after, expected).pass, true);
+  for (const keys of [['a'], ['a', 'a', 'saved'], ['saved', '01'], ['saved', 'leaf'], ['saved', 'a', 'other']]) {
+    assert.equal(siteCheckOf(before, { folders, documents: { note: { folders: keys } } }, expected).pass, false);
+  }
+  for (const changed of [{ a: folders.a }, { ...folders, b: folders['01'] }, { ...folders, a: { ...folders.a, parent: '1' } }]) {
+    assert.equal(siteCheckOf(before, { ...after, folders: changed }, expected).pass, false);
+  }
+  const literal = { ...expected, documents: { note: { folders: ['saved', 'a'] } } };
+  assert.equal(siteCheckOf(before, after, literal).pass, false);
+});
+
+test('reject invalid, cyclic and missing targets before a trial', () => {
+  for (const parent of [ref('missing'), ref('leaf'), { $ref: 'leaf' }, { $ref: ['folders', 'leaf'], extra: true }]) {
+    assert.ok(problems({ folders: { leaf: { $new: true, parent } } }).length);
+  }
+  assert.match(problems({ folders: {
+    leaf: { $new: true, parent: ref('root') },
+    root: { $new: true, parent: ref('leaf') },
+  } }).join(), /cycle/);
+  for (const $members of [[ref('leaf'), ref('leaf')], ['a', 'a', ref('leaf')], [ref('leaf'), 1]]) {
+    assert.ok(problems({ ...expected, documents: { note: { folders: { $members } } } }).length);
+  }
+  assert.ok(problems({ folders: { leaf: { $new: true, parent: ref('root') }, root: { title: 'Books' } } }).length);
+});
+
+test('new dependents cannot select one of several targets or reuse an existing target', () => {
+  const site: SiteExpectation = { ...expected, documents: { note: { $new: true, folders: { $members: [ref('leaf'), 'saved'] } } } };
+  assert.equal(siteCheckOf({}, after, site).pass, true);
+  assert.equal(siteCheckOf({ folders: { a: folders.a } }, after, site).pass, false);
+  assert.equal(siteCheckOf({}, { ...after, folders: { ...folders, b: folders.a } }, site).pass, false);
+  assert.equal(siteCheckOf({}, { ...after, documents: { ...after.documents, copy: after.documents.note } }, site).pass, false);
+});
