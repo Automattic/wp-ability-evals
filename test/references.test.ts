@@ -4,7 +4,7 @@ import test from 'node:test';
 import { siteCheckOf } from '../src/checks/site.ts';
 import { scenarioProblems } from '../src/scenarios/validate.ts';
 import type { SiteExpectation } from '../src/scenarios/types.ts';
-import { changesToMake } from '../src/verify/steps.ts';
+import { changesToMake, labelInUseStep } from '../src/verify/steps.ts';
 
 const ref = (label: string) => ({ $ref: ['folders', label] });
 const expected: SiteExpectation = {
@@ -69,4 +69,22 @@ test('writers receive targets first even when grouping by type would move a depe
   const index = (type: string, key: string) => writes.findIndex((write) => write[type]?.[key] !== undefined);
   assert.ok(index('folders', 'root') < index('folders', 'leaf'));
   assert.ok(index('folders', 'leaf') < index('documents', 'note'));
+});
+
+test('verification keeps a literal membership distinct from a new item with the same label', () => {
+  const site: SiteExpectation = {
+    documents: { note: { folders: { $members: ['leaf', ref('leaf')] }, primary: ref('leaf') } },
+    folders: { leaf: { $new: true, title: 'Poetry' } },
+  };
+  const existing = { leaf: { title: 'Books' }, 'leaf-2': { title: 'Music' } };
+  for (const folders of [{}, existing]) {
+    const start = { ...before, folders };
+    assert.equal(labelInUseStep(start, site), undefined);
+    const [creation, assignment] = changesToMake(site, start);
+    const [key] = Object.keys(creation!.folders!);
+    assert.ok(key && key !== 'leaf' && !Object.hasOwn(folders, key));
+    assert.deepEqual(assignment, { documents: { note: { folders: ['leaf', key], primary: key } } });
+    const result = { folders: { ...folders, [key]: { title: 'Poetry' } }, documents: { note: { folders: [key, 'leaf'], primary: key } } };
+    assert.equal(siteCheckOf(start, result, site).pass, true);
+  }
 });

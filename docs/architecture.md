@@ -167,7 +167,7 @@ Each trial runs in a fresh temporary directory outside any git repository, delet
 
 - **Shared selection & lifecycle:** Calls `scenariosOn` (`project/site.ts`, supporting `--filter` and `--shard`), `startRunOn`, `startTrial`, and `endRunOn`, running all six hook points with `run.agents = []` and `agent = 'verify'` (ignoring checks returned by `afterTrial` hooks).
 - **Pure step decisions (`verify/steps.ts`):** Each of the up to five steps (`start`, `no change`, `the change`, `contains`, `rubric`) is decided by a pure function tested with plain values. `siteCheckOf` (`checks/site.ts`) runs the exact trial site check without requiring a transcript.
-- **Plain-value materialization:** `changesToMake` applies targets before dependents in separate writer calls. It converts `$new` items into creations under their label key (after `labelInUseStep` verifies the label does not collide with an existing key) and turns `$contains` fields into space-joined text appended to the starting value.
+- **Plain-value materialization:** `changesToMake` applies targets before dependents in separate writer calls. It uses labels as keys for `$new` items (with a suffix to avoid literal membership collisions) and turns `$contains` fields into space-joined text appended to the starting value.
 - **Failure vs unchecked vs skipped:** Scenario bugs produce `FAILED:`; external failures (hooks, site, judge errors) produce `COULD NOT BE CHECKED:`; both exit non-zero. `--no-judges` and `contains` without `reference` record as skipped and exit zero. `verify` writes no files; stdout (`verify/report.ts`) is the output.
 
 ## How the viewer works

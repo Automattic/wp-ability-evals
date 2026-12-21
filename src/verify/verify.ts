@@ -89,7 +89,7 @@ async function siteSteps(hooks: Hooks, context: TrialHookContext, markedStart: S
     result = stopped(error);
   }
   if (expected === undefined) return { steps, result };
-  // A new item is created under its label, which can't be done where the site starts with an item under that key.
+  // Check for occupied keys before applying any part of the change.
   const labelInUse = labelInUseStep(before, expected);
   if (labelInUse !== undefined) return { steps: [...steps, labelInUse], result };
 
