@@ -26,6 +26,7 @@ const MCP_SERVER_NAME = 'wp';
 const MCP_ROUTE = '/wp-json/mcp/mcp-adapter-default-server';
 // Older clean snapshots can contain only part of the configured plugin set. Rebuild them through setup.
 const SETUP_VERSION = 1;
+const ACTIVATION_OUTPUT_WARNING = 'Warning: Failed to activate plugin. The plugin generated unexpected output.';
 // The MCP Adapter's three tools. A site whose plugins present each ability as a tool has none of them, and
 // the checks then read every tool as an ability, so the site file does not have to say which it is.
 // The tool that runs an ability takes the ability's name and, under `parameters`, the ability's input.
@@ -241,8 +242,17 @@ export function createWpEnvSite({ name, file, projectDir, workDir, entityTypes }
     await rm(snapshotFile, { force: true });
     await writeFile(configFile, config);
     await checkPort();
-    await wpEnv('start');
     const setup = await configuredSetupIn(workDir);
+    // wp-env may stop its containers after an activation warning during initial start. Each retry can
+    // advance to another configured plugin; bound retries so a persistent failure still stops setup.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await run(process.execPath, [wpEnvProgram(), 'start'], { cwd: workDir, timeoutMs: WP_ENV_TIMEOUT_MS });
+        break;
+      } catch (error) {
+        if (attempt >= setup.plugins.length || !(error instanceof CommandFailedError) || !error.reason.includes(ACTIVATION_OUTPUT_WARNING)) throw error;
+      }
+    }
     cliContainer = undefined;
     // Older wp-env can also suppress a database reset error. Establish an empty database explicitly.
     await wp(['db', 'reset', '--yes']);
@@ -251,11 +261,19 @@ export function createWpEnvSite({ name, file, projectDir, workDir, entityTypes }
     } catch (error) {
       // WP-CLI can activate a plugin yet report its install-time output as failure. Complete only that case;
       // database, Docker and other configuration failures must not produce a clean snapshot.
-      if (!(error instanceof CommandFailedError) || !error.reason.includes('Warning: Failed to activate plugin. The plugin generated unexpected output.')) throw error;
+      if (!(error instanceof CommandFailedError) || !error.reason.includes(ACTIVATION_OUTPUT_WARNING)) throw error;
     }
     cliContainer = undefined;
     // Older wp-env versions suppress the same activation error. Verify the complete declared set either way.
-    for (const plugin of setup.plugins) await wp(['plugin', 'activate', plugin]);
+    for (const plugin of setup.plugins) {
+      try {
+        await wp(['plugin', 'activate', plugin]);
+      } catch (error) {
+        if (!(error instanceof CommandFailedError) || !error.reason.includes(ACTIVATION_OUTPUT_WARNING)) throw error;
+        // Output alone is not proof of success. Keep an inactive required plugin fatal.
+        await wp(['plugin', 'is-active', plugin]);
+      }
+    }
     // Run afterReset once, after configuration has actually completed, including the recovered case.
     if (setup.afterReset) await run(setup.afterReset, [], { cwd: workDir, shell: true, timeoutMs: WP_ENV_TIMEOUT_MS });
     await wp(['option', 'update', 'blogname', SITE_TITLE]);

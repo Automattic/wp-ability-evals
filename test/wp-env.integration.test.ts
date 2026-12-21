@@ -31,7 +31,7 @@ register_activation_hook(__FILE__, function () { if (!apply_filters('site_notes_
   await mkdir(join(projectDir, 'dormant'));
   await writeFile(join(projectDir, 'site-notes/site-notes.php'), `<?php
 /* Plugin Name: Site Notes */
-register_activation_hook(__FILE__, function () { update_option('site_notes_activations', 1 + (int) get_option('site_notes_activations', 0)); });
+register_activation_hook(__FILE__, function () { update_option('site_notes_activations', 1 + (int) get_option('site_notes_activations', 0)); echo 'Site notes completed.'; });
 add_action('init', function () { add_filter('site_notes_available', '__return_true'); });
 `);
   await writeFile(join(projectDir, 'dormant/dormant.php'), '<?php /* Plugin Name: Dormant */');
@@ -129,6 +129,19 @@ register_activation_hook(__FILE__, function () { if (file_exists(__DIR__ . '/sto
       lifecycleScripts: { afterStart: `touch ${quotedMarker}` },
     } } });
     await assert.rejects(failing.start(), /Site Status cannot activate/);
+    await assert.rejects(access(join(context.workDir, 'snapshot.sql')));
+    // The known warning must not hide a plugin that remains inactive.
+    await rm(join(blocked, 'stop'));
+    await writeFile(join(blocked, 'blocked.php'), `<?php
+/* Plugin Name: Site Status */
+register_activation_hook(__FILE__, function () {
+  if (file_exists(__DIR__ . '/stop')) {
+    WP_CLI::warning('Failed to activate plugin. The plugin generated unexpected output.');
+    WP_CLI::error('Site Status cannot activate');
+  }
+});
+`);
+    await assert.rejects(failing.start(), /plugin is-active blocked/);
     await assert.rejects(access(join(context.workDir, 'snapshot.sql')));
   });
   await t.test('afterReset failures stop setup before a clean state is saved', async () => {
