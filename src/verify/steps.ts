@@ -8,7 +8,7 @@ import type { CheckResult } from '../checks/types.ts';
 import type { SiteState } from '../entities/types.ts';
 import { SiteChangeFailedError, SiteNotPreparedError, messageOf } from '../errors.ts';
 import { isText } from '../files/shape.ts';
-import { containsOf, fieldsOf, isNew } from '../scenarios/operators.ts';
+import { alternativesOf, containsOf, fieldsOf, isNew } from '../scenarios/operators.ts';
 import type { ExpectedItem, SiteChange, SiteExpectation, StartingContent } from '../scenarios/types.ts';
 import type { Grading, JudgeGradings, Step, StepName } from './types.ts';
 
@@ -87,7 +87,7 @@ export function changeToMake(expected: SiteExpectation, before: SiteState): Site
   const made = (type: string, key: string, item: ExpectedItem): Record<string, unknown> => {
     const fields = Object.entries(fieldsOf(item)).map(([field, value]) => {
       const texts = containsOf(value);
-      if (texts === undefined) return [field, value];
+      if (texts === undefined) return [field, alternativesOf(value)?.[0] ?? value];
       const current = before[type]?.[key]?.[field];
       return [field, [...(isText(current) ? [current] : []), ...texts].join(' ')];
     });

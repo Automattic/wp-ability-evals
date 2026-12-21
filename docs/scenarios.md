@@ -60,7 +60,7 @@ content: Content (1 story, 1 scenario)
 
 ## Starting content (`given`)
 
-A scenario starts from its story's `given` merged with its own `given` (declaring the same entity key at both levels is rejected by `validate`). `given` uses the same `<entityType>.<key>.<fields>` shape as `expect.site`, except items cannot be `removed` and values must be plain (no `$new` or `$contains` operators).
+A scenario starts from its story's `given` merged with its own `given` (declaring the same entity key at both levels is rejected by `validate`). `given` uses the same `<entityType>.<key>.<fields>` shape as `expect.site`, except items cannot be `removed` and values must be plain (no operators).
 
 Two independent mechanisms guarantee that the site actually matches `given` before any agent runs:
 
@@ -86,7 +86,7 @@ Invariants to keep in mind:
 
 `expect.site` declares the exact state changes required when the agent finishes: `<entityType>.<key>.<fields>` or `removed` (a trashed post counts as removed). Every item and field not listed in `expect.site` must remain identical to before the trial, so unintended side effects fail the trial.
 
-Write keys and values exactly as `npx wp-ability-evals site state <site>` prints them. Two cases cannot be written as literal keys or values, and each uses a `$`-prefixed **operator** (so an operator is never confused with a field name or typo):
+Write keys and values exactly as `npx wp-ability-evals site state <site>` prints them. Use a `$`-prefixed **operator** for the following cases.
 
 ### `$new: true` — items created with a site-chosen key
 
@@ -125,6 +125,12 @@ expect:
       summer-sale:
         content: { $contains: ['20%', 'July'] }
 ```
+
+### `{ $oneOf: [texts] }` — exact string alternatives
+
+Use `title: { $oneOf: ["Open today", "Open\ntoday"] }` to allow exactly those two titles on an existing or new item. Case, punctuation and whitespace must match. Extra words fail. A quoted `"01"` matches only that string, even when the site reports a number.
+
+List one or more nonblank strings. Use the operator alone on the field. `verify` writes the first string and the site check accepts any listed string.
 
 ### Choosing how to write an item
 

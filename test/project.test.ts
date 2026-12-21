@@ -12,6 +12,7 @@ import { promisify } from 'node:util';
 import { InvalidProjectError } from '../src/errors.ts';
 import { initProject } from '../src/init/init.ts';
 import { loadProject } from '../src/project/load.ts';
+import { scenarioProblems } from '../src/scenarios/validate.ts';
 
 const PACKAGE_ROOT = fileURLToPath(new URL('../', import.meta.url));
 const STORY_FILE = 'packs/core/scenarios/site.yaml';
@@ -530,10 +531,10 @@ scenarios:
           sale-reminder: { $nwe: true, status: draft }
 `,
     messages: [
-      "`given.posts.summer-sale` can't have `$new`: starting content is put on the site as it is written, so it takes plain values only. `$new` and `$contains` belong in `expect.site`",
-      "`given.posts.summer-sale.content` can't have `$contains`: starting content is put on the site as it is written, so it takes plain values only. `$new` and `$contains` belong in `expect.site`",
+      "`given.posts.summer-sale` can't have `$new`: starting content is put on the site as it is written, so it takes plain values only. `$new`, `$contains` and `$oneOf` belong in `expect.site`",
+      "`given.posts.summer-sale.content` can't have `$contains`: starting content is put on the site as it is written, so it takes plain values only. `$new`, `$contains` and `$oneOf` belong in `expect.site`",
       'scenario 1 (core/site/announce-the-sale): `expect.site.posts.sale-announcement.$new` must be `true`: it marks an item the agent should create. Leave it out for an item that is on the site before the agent works',
-      'scenario 1 (core/site/announce-the-sale): `expect.site.posts.sale-announcement.title` has the unknown operator `$rubric`. A mapping with a `$` key is always an operator, and there is one for a field: `{ $contains: [texts] }`, which compares the field by the texts its value must contain',
+      'scenario 1 (core/site/announce-the-sale): `expect.site.posts.sale-announcement.title` has the unknown operator `$rubric`. Use `{ $contains: [texts] }` for substrings or `{ $oneOf: [texts] }` for exact alternatives',
       "scenario 1 (core/site/announce-the-sale): `expect.site.posts.sale-announcement.content.$contains` must be a list of text, such as `{ $contains: ['20%', 'July'] }`; put a number in quotes",
       'scenario 1 (core/site/announce-the-sale): `expect.site.posts.sale-reminder` has the unknown operator `$nwe`. A key that starts with `$` is an operator, and there is one for an item: `$new: true`, which marks an item the agent should create',
     ],
@@ -600,3 +601,16 @@ for (const { name, file, content, messages } of [...INVALID_STORIES, ...INVALID]
     });
   });
 }
+
+test('$oneOf requires a nonempty list of texts and must stand alone', () => {
+  const problems = (title: unknown) => scenarioProblems({
+    id: 'core/site/title', request: 'Change the title.', kind: 'write',
+    expect: { site: { posts: { page: { title } } } },
+  });
+  assert.deepEqual(problems({ $oneOf: ['Open', 'Open today'] }), []);
+  for (const value of [[], [' '], ['Open', 1], 'Open', null]) {
+    assert.ok(problems({ $oneOf: value }).length);
+  }
+  assert.ok(problems({ $oneOf: ['Open'], $contains: ['Open'] }).length);
+  assert.ok(problems({ $oneOf: ['Open'], extra: true }).length);
+});

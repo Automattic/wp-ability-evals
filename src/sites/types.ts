@@ -64,7 +64,7 @@ export interface Site {
   /**
    * Makes changes on a started site, as the admin user. A change has the shape of a scenario's `expect.site`,
    * which its `given` has too: the entity type, then the item's key, then the fields the item gets, or
-   * `removed`. Its values are plain: the operators of `expect.site`, `$new` and `$contains`, never reach a
+   * `removed`. Its values are plain: the operators of `expect.site`, `$new`, `$contains` and `$oneOf`, never reach a
    * site. An item that is not on the site is created under its key, unless its entity type can create nothing
    * under a key of that form, as `posts` under `#12`. A built-in kind makes the change through each entity
    * type's writer for it; a project's own kind makes it in its own way.
