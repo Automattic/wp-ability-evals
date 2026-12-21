@@ -1,10 +1,12 @@
 // Exercises real wp-env setup and both database snapshots on an owned disposable site, without agents.
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm, access } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { run } from '../src/process.ts';
+import { startRunOn } from '../src/hooks/run-on-site.ts';
 import { createWpEnvSite } from '../src/sites/wp-env.ts';
 
 test('wp-env preserves configured plugins and restores the complete database', {
@@ -16,22 +18,34 @@ test('wp-env preserves configured plugins and restores the complete database', {
   const port = (listener.address() as { port: number }).port;
   await new Promise<void>(resolve => listener.close(() => resolve()));
   await mkdir(join(projectDir, 'site-notes'));
+  await mkdir(join(projectDir, 'site-setup'));
+  await mkdir(join(projectDir, 'related-notes'));
+  await writeFile(join(projectDir, 'site-setup/site-setup.php'), `<?php
+/* Plugin Name: Site Setup */
+register_activation_hook(__FILE__, function () { echo 'Site setup completed.'; });
+`);
+  await writeFile(join(projectDir, 'related-notes/related-notes.php'), `<?php
+/* Plugin Name: Related Notes */
+register_activation_hook(__FILE__, function () { if (!apply_filters('site_notes_available', false)) WP_CLI::error('Site Notes must initialize first'); });
+`);
   await mkdir(join(projectDir, 'dormant'));
   await writeFile(join(projectDir, 'site-notes/site-notes.php'), `<?php
 /* Plugin Name: Site Notes */
 register_activation_hook(__FILE__, function () { update_option('site_notes_activations', 1 + (int) get_option('site_notes_activations', 0)); });
-add_filter('site_notes_available', '__return_true');
+add_action('init', function () { add_filter('site_notes_available', '__return_true'); });
 `);
   await writeFile(join(projectDir, 'dormant/dormant.php'), '<?php /* Plugin Name: Dormant */');
-  const site = createWpEnvSite({ name: 'local', projectDir, workDir: join(projectDir, 'site'), entityTypes: [], file: {
+  const context = { name: 'local', projectDir, workDir: join(projectDir, 'site'), entityTypes: [], file: {
     kind: 'wp-env', packs: [], wpEnv: {
       core: 'WordPress/WordPress#7.1.4', phpVersion: '8.3', port, testsEnvironment: false,
-      plugins: ['https://downloads.wordpress.org/plugin/mcp-adapter.0.7.2.zip', resolve('wp-plugins/abilities-as-tools'), './site-notes'],
+      plugins: ['https://downloads.wordpress.org/plugin/mcp-adapter.0.7.2.zip', './site-setup', './site-notes', './related-notes', resolve('wp-plugins/abilities-as-tools')],
       mappings: { 'wp-content/plugins/dormant': './dormant' },
+      lifecycleScripts: { afterReset: 'echo completed >> after-reset.log' },
     },
-  } });
+  } };
+  const site = createWpEnvSite(context);
   t.after(async () => { await site.stop(); await site.remove(); await rm(projectDir, { recursive: true, force: true }); });
-  const server = await site.start();
+  let server = await site.start();
   await t.test('configured helpers load; unrelated installed plugins stay inactive', async () => {
     const result = JSON.parse(await site.wp(['eval', `echo wp_json_encode(array(
       'notes' => apply_filters('site_notes_available', false),
@@ -41,15 +55,17 @@ add_filter('site_notes_available', '__return_true');
     ));`]));
     assert.deepEqual(result, { notes: true, activations: '1', tools: true, dormant: false });
   });
-  await site.wp(['eval', `global $wpdb; $wpdb->query('CREATE TABLE site_records (id INT PRIMARY KEY, label VARCHAR(50))'); $wpdb->query("INSERT INTO site_records VALUES (1, 'saved')"); update_option('saved_state', 'marked');`]);
-  await site.markStart();
+  await startRunOn(site, { beforeRun: [async () => {
+    await site.wp(['eval', `global $wpdb; $wpdb->query('CREATE TABLE site_records (id INT PRIMARY KEY, label VARCHAR(50))'); $wpdb->query("INSERT INTO site_records VALUES (1, 'saved')"); update_option('saved_state', 'marked'); update_option('saved_post', wp_insert_post(array('post_title' => 'Summer sale', 'post_status' => 'draft')));`]);
+  }] }, { startedAt: new Date().toISOString(), site: 'local', agents: [], trialsPerScenario: 1 });
   for (let cycle = 1; cycle <= 2; cycle++) {
-    await site.wp(['eval', `global $wpdb; $wpdb->query("UPDATE site_records SET label = 'changed'"); $wpdb->query('CREATE TABLE later_records (id INT PRIMARY KEY)'); $wpdb->query('CREATE VIEW later_view AS SELECT id FROM later_records'); update_option('saved_state', 'changed');`]);
+    await site.wp(['eval', `global $wpdb; $wpdb->query("UPDATE site_records SET label = 'changed'"); $wpdb->query('CREATE TABLE later_records (id INT PRIMARY KEY)'); $wpdb->query('CREATE VIEW later_view AS SELECT id FROM later_records'); update_option('saved_state', 'changed'); wp_update_post(array('ID' => get_option('saved_post'), 'post_title' => 'Changed'));`]);
     await site.reset();
     await t.test(`reset ${cycle} removes later tables/views and restores saved rows`, async () => {
-      const result = JSON.parse(await site.wp(['eval', `global $wpdb; echo wp_json_encode(array('tables' => $wpdb->get_col("SHOW TABLES LIKE 'later_%'"), 'label' => $wpdb->get_var('SELECT label FROM site_records'), 'state' => get_option('saved_state')));`]));
-      assert.deepEqual(result, { tables: [], label: 'saved', state: 'marked' });
+      const result = JSON.parse(await site.wp(['eval', `global $wpdb; echo wp_json_encode(array('tables' => $wpdb->get_col("SHOW TABLES LIKE 'later_%'"), 'label' => $wpdb->get_var('SELECT label FROM site_records'), 'state' => get_option('saved_state'), 'post' => get_post(get_option('saved_post'))->post_title));`]));
+      assert.deepEqual(result, { tables: [], label: 'saved', state: 'marked', post: 'Summer sale' });
     });
+    await checkMcp();
     // Leave the next cycle independent when proving the pre-fix failure.
     await site.wp(['db', 'query', 'DROP VIEW IF EXISTS later_view; DROP TABLE IF EXISTS later_records;']);
   }
@@ -58,7 +74,69 @@ add_filter('site_notes_available', '__return_true');
     assert.equal(await site.wp(['db', 'query', "SHOW TABLES LIKE 'site_records';", '--skip-column-names']), '');
     assert.equal(await site.wp(['eval', "echo apply_filters('site_notes_available', false) ? 'ready' : 'missing';"]), 'ready');
   });
-  const response = await fetch(server.url, { method: 'POST', headers: { ...server.headers, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'site-notes', version: '1' } } }) });
-  assert.equal(response.status, 200, 'the saved MCP sign-in must still work');
-  await response.text();
+  async function checkMcp() {
+    const headers: Record<string, string> = { ...server.headers, 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+    const request = (method: string, id: number, params: object) => fetch(server.url, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }), signal: AbortSignal.timeout(30_000) });
+    const response = await request('initialize', 1, { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'site-notes', version: '1' } });
+    assert.equal(response.status, 200, 'the saved MCP sign-in must still work');
+    await response.text();
+    headers['Mcp-Session-Id'] = response.headers.get('mcp-session-id')!;
+    const listed = await request('tools/list', 2, {});
+    const reply = await listed.json() as { result: { tools: { name: string }[] } };
+    assert.ok(reply.result.tools.some(tool => tool.name === 'core-get-site-info'));
+  }
+  await checkMcp();
+  assert.equal((await readFile(join(context.workDir, 'after-reset.log'), 'utf8')).trim(), 'completed');
+  await t.test('both a site and another process reserve their port', async () => {
+    const collision = createWpEnvSite({ ...context, name: 'collision', workDir: join(projectDir, 'collision') });
+    await assert.rejects(collision.start(), /port|Port/);
+    const held = createServer();
+    await new Promise<void>(resolve => held.listen(0, '127.0.0.1', resolve));
+    try {
+      const heldPort = (held.address() as { port: number }).port;
+      const other = createWpEnvSite({ ...context, name: 'held', workDir: join(projectDir, 'held'), file: { ...context.file, wpEnv: { ...context.file.wpEnv, port: heldPort } } });
+      await assert.rejects(other.start(), /another program/);
+    } finally { await new Promise<void>(resolve => held.close(() => resolve())); }
+  });
+  await t.test('a stopped WordPress container restarts with the saved sign-in', async () => {
+    const { project } = JSON.parse(await readFile(join(context.workDir, 'wp-env-project.json'), 'utf8')) as { project: string };
+    const container = await run('docker', ['ps', '--filter', `label=com.docker.compose.project=${project}`, '--filter', 'label=com.docker.compose.service=wordpress', '--format', '{{.Names}}']);
+    assert.ok(container && !container.includes('\n'));
+    await run('docker', ['stop', container]);
+    await site.start();
+    await checkMcp();
+  });
+  await t.test('an older prepared site is rebuilt through setup', async () => {
+    const saved = join(context.workDir, 'mcp-server.json');
+    const metadata = JSON.parse(await readFile(saved, 'utf8')) as Record<string, unknown>;
+    delete metadata.setupVersion;
+    await writeFile(saved, JSON.stringify(metadata));
+    server = await site.start();
+    await checkMcp();
+    assert.equal(await site.wp(['eval', "echo function_exists('abilities_as_tools_server_config') ? 'ready' : 'missing';"]), 'ready');
+    assert.equal((JSON.parse(await readFile(saved, 'utf8')) as { setupVersion: number }).setupVersion, 1);
+  });
+  await t.test('a required plugin that cannot activate prevents saving a clean state', async () => {
+    const blocked = join(projectDir, 'blocked');
+    await mkdir(blocked);
+    await writeFile(join(blocked, 'blocked.php'), `<?php
+/* Plugin Name: Site Status */
+register_activation_hook(__FILE__, function () { if (file_exists(__DIR__ . '/stop')) WP_CLI::error('Site Status cannot activate'); });
+`);
+    const quotedMarker = "'" + join(blocked, 'stop').replaceAll("'", "'\\''") + "'";
+    const failing = createWpEnvSite({ ...context, file: { ...context.file, wpEnv: {
+      ...context.file.wpEnv, plugins: [...context.file.wpEnv.plugins, './blocked'],
+      lifecycleScripts: { afterStart: `touch ${quotedMarker}` },
+    } } });
+    await assert.rejects(failing.start(), /Site Status cannot activate/);
+    await assert.rejects(access(join(context.workDir, 'snapshot.sql')));
+  });
+  await t.test('afterReset failures stop setup before a clean state is saved', async () => {
+    const failing = createWpEnvSite({ ...context, file: { ...context.file, wpEnv: {
+      ...context.file.wpEnv, lifecycleScripts: { afterReset: 'exit 17' },
+    } } });
+    await assert.rejects(failing.start(), /exit code 17/);
+    await assert.rejects(access(join(context.workDir, 'snapshot.sql')));
+  });
+
 });

@@ -9,6 +9,8 @@ const ERROR_STREAM = 2;
 
 export interface RunOptions {
   cwd?: string;
+  /** Run a trusted, project-authored lifecycle script in the platform shell. */
+  shell?: boolean;
   /** The only environment variables the program gets. Without it, the program gets this process's own. */
   env?: NodeJS.ProcessEnv;
   /** Text the program reads as its input. */
@@ -33,7 +35,7 @@ export async function run(command: string, args: string[], options: RunOptions =
   try {
     return await new Promise<string>((resolve, reject) => {
       const stdin = input?.fd ?? (options.input === undefined ? 'ignore' : 'pipe');
-      const child = spawn(command, args, { cwd: options.cwd, env: options.env, stdio: [stdin, output?.fd ?? shown, shown] });
+      const child = spawn(command, args, { cwd: options.cwd, env: options.env, shell: options.shell, stdio: [stdin, output?.fd ?? shown, shown] });
       child.stdin?.end(options.input);
       let printed = '';
       let complaints = '';
