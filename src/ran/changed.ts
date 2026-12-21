@@ -2,7 +2,7 @@
 // story files from git. What counts as a scenario's content is decided here, in one place, because the saved
 // trials are compared with it too.
 
-import { relative } from 'node:path';
+import { posix, relative } from 'node:path';
 import { NotComparedError, messageOf } from '../errors.ts';
 import { parseYaml } from '../files/read.ts';
 import { isRecord, isText } from '../files/shape.ts';
@@ -48,11 +48,12 @@ function scenariosIn(text: string): Scenario[] {
 /**
  * The scenarios of `packs` that the commit where the current branch left `since` does not have as they are
  * now, and the ids it has that the packs no longer have. The project's files are read as they are on disk,
- * committed or not. A pack outside the repository is left out: nothing in it can have changed here.
+ * committed or not. A pack outside the repository is left out: nothing in it can have changed here. A pack
+ * is read at the base from the folder it is in now, so one that was moved since has only new scenarios.
  * Throws `NotComparedError` when git can't name that commit.
  */
 export async function changedSince(packs: Pick<Pack, 'dir' | 'scenarios'>[], since: string, projectDir: string): Promise<ChangedScenarios> {
-  const git = (args: string[], cwd: string): Promise<string> => run('git', args, { cwd });
+  const git = (args: string[], cwd: string, verbatim = false): Promise<string> => run('git', args, { cwd, verbatim });
   let root: string;
   let base: string;
   try {
@@ -65,11 +66,14 @@ export async function changedSince(packs: Pick<Pack, 'dir' | 'scenarios'>[], sin
   const inRepository = packs.filter((pack) => !relative(root, pack.dir).startsWith('..'));
   const before = new Map<string, string>();
   for (const pack of inRepository) {
-    const folder = `${relative(root, pack.dir).replaceAll('\\', '/')}/${SCENARIOS_FOLDER}/`;
-    // Nothing is listed for a folder the base does not have: every scenario of that pack is new.
-    const files = (await git(['ls-tree', '--name-only', base, '--', folder], root)).split('\n').filter((file) => file.endsWith(EXTENSION));
+    // Joined, so that a pack in the repository's own folder gives `scenarios/` and not `/scenarios/`.
+    const folder = `${posix.join(relative(root, pack.dir).replaceAll('\\', '/'), SCENARIOS_FOLDER)}/`;
+    // Nothing is listed for a folder the base does not have: every scenario of that pack is new. `-z` gives
+    // each path as it is: without it git puts a path with other than plain letters in quotes.
+    const files = (await git(['ls-tree', '-z', '--name-only', base, '--', folder], root)).split('\0').filter((file) => file.endsWith(EXTENSION));
     for (const file of files) {
-      for (const scenario of scenariosIn(await git(['show', `${base}:${file}`], root))) before.set(scenario.id, contentOf(scenario));
+      // As it is, because the blank lines a file ends with can be part of its last value.
+      for (const scenario of scenariosIn(await git(['show', `${base}:${file}`], root, true))) before.set(scenario.id, contentOf(scenario));
     }
   }
 

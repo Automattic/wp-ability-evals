@@ -14,6 +14,7 @@ import { ranScenarios } from '../src/ran/ran.ts';
 import { savedTrialsOf } from '../src/ran/saved.ts';
 import type { SavedTrial } from '../src/ran/types.ts';
 import type { RunResult, TrialResult } from '../src/results/types.ts';
+import { mergeRuns } from '../src/results/merge.ts';
 import { runFolder, writeRunFile, writeTrial } from '../src/results/write.ts';
 import { loadStories } from '../src/scenarios/load.ts';
 import type { Scenario } from '../src/scenarios/types.ts';
@@ -76,7 +77,8 @@ test('changedSince names what was added, changed and removed since the branch le
   // The real path: git prints it, and on a Mac the temporary folder is behind a link.
   const repo = await realpath(await mkdtemp(join(tmpdir(), 'evals-ran-')));
   t.after(() => rm(repo, { recursive: true, force: true }));
-  const packDir = join(repo, 'packs', 'content');
+  // A folder name that git prints in quotes unless it is asked not to.
+  const packDir = join(repo, 'packs', 'contenu-édité');
   const drafts = join(packDir, 'scenarios', 'drafts.yaml');
   const pages = join(packDir, 'scenarios', 'pages.yaml');
   await mkdir(join(packDir, 'scenarios'), { recursive: true });
@@ -84,6 +86,12 @@ test('changedSince names what was added, changed and removed since the branch le
   const requests = { one: 'List my drafts.', two: 'Count my drafts.', three: 'Name my oldest draft.', five: 'Is there a draft about a sale?' };
   await writeFile(drafts, storyFile('content', 'drafts', 'Summer sale', requests));
   await writeFile(pages, storyFile('content', 'pages', 'Summer sale', { home: 'Which draft is newest?' }));
+  // A second pack, in the repository's own folder, whose story file ends with blank lines that its last value keeps.
+  await mkdir(join(repo, 'scenarios'));
+  await writeFile(
+    join(repo, 'scenarios', 'notes.yaml'),
+    'story: A site owner keeps notes.\nscenarios:\n  - id: site/notes/latest\n    kind: read\n    expect:\n      answer:\n        contains: [note]\n    request: |+\n      Which note is newest?\n\n',
+  );
   await git(repo, 'init', '-q', '-b', 'main');
   await git(repo, 'add', '.');
   await git(repo, 'commit', '-q', '-m', 'Scenarios');
@@ -102,7 +110,13 @@ test('changedSince names what was added, changed and removed since the branch le
   await writeFile(pages, storyFile('content', 'pages', 'Winter sale', { home: 'Which draft is newest?' }));
 
   const { scenarios } = await loadStories(packDir, 'content');
-  const { changed, removed } = await changedSince([{ dir: packDir, scenarios }], 'main', repo);
+  const atRoot = await loadStories(repo, 'site');
+  assert.equal(atRoot.scenarios[0]?.request, 'Which note is newest?\n\n');
+  const packs = [
+    { dir: packDir, scenarios },
+    { dir: repo, scenarios: atRoot.scenarios },
+  ];
+  const { changed, removed } = await changedSince(packs, 'main', repo);
   assert.deepEqual(
     changed.map((scenario) => scenario.id),
     ['content/drafts/one', 'content/drafts/four', 'content/pages/home'],
@@ -116,7 +130,7 @@ test('savedTrialsOf counts only judged trials that ran the scenario as it is now
   const now: Scenario = { id: 'posts/a/one', request: 'List every draft.', kind: 'read', expect: { answer: { contains: ['draft'] } } };
   const before: Scenario = { ...now, request: 'List my drafts.' };
   const trial = (agent: string, number: number, more: Partial<TrialResult> = {}): TrialResult => ({ scenarioId: now.id, agent, trial: number, pass: true, checks: [], durationMs: 1000, ...more });
-  const save = async (startedAt: string, scenario: Scenario, trials: TrialResult[]): Promise<void> => {
+  const save = async (startedAt: string, scenario: Scenario, trials: TrialResult[]): Promise<string> => {
     const run: RunResult = {
       startedAt,
       site: 'local',
@@ -132,15 +146,19 @@ test('savedTrialsOf counts only judged trials that ran the scenario as it is now
     const dir = runFolder(results, startedAt);
     for (const one of trials) await writeTrial(dir, scenario, one);
     await writeRunFile(dir, run);
+    return dir;
   };
 
   // A run of the scenario as it was before it changed, then one of it as it is now, in a state that changed since.
   await save('2026-11-23T03:00:00.000Z', before, [trial('claude-code', 1), trial('codex', 1)]);
-  await save('2026-11-24T03:00:00.000Z', { ...now, state: 'known-defect', reason: 'Issue 12.' }, [
+  const latest = await save('2026-11-24T03:00:00.000Z', { ...now, state: 'known-defect', reason: 'Issue 12.' }, [
     trial('claude-code', 1, { pass: false, checks: [{ check: 'answer', pass: false, reason: 'no draft named' }] }),
     trial('claude-code', 2, { pass: false, error: 'The agent timed out.' }),
     trial('codex', 1, { pass: false, notRun: 'The ability is not built yet.' }),
   ]);
+
+  // Merged into the same folder, the run is there twice: its one judged trial is still one trial.
+  await mergeRuns({ sources: [latest], resultsDir: results, startedAt: '2026-11-25T03:00:00.000Z' });
 
   assert.deepEqual(await savedTrialsOf([now], results), [{ scenarioId: 'posts/a/one', site: 'local', run: '2026-11-24T03-00-00Z', agent: 'claude-code', pass: false }]);
 });
