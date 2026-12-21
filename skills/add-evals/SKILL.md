@@ -128,8 +128,8 @@ Start neither without their word, unless the project's rules already allow it. W
 
 A new or changed scenario is done when agents ran it as it is written now and the result was read. Until then nobody knows whether an agent can do it, or fails it for the reason it was written for.
 
-- Run it with every agent of `evals.config.ts`, the number of trials set there, on a site whose packs have it, such as `npx wp-ability-evals run --site local --agent claude-code --agent codex --filter <pack>/<story file>/`. `--trials 1` is a cheap first look. It is not this run.
-- Grade each new or changed rubric with `verify` without `--no-judges`.
+- Run it with every agent of `evals.config.ts`, the number of trials set there, on a site whose packs have it, such as `npx wp-ability-evals run --site local --agent claude-code --agent codex --filter <scenario id>`, with one `--filter` for each new or changed scenario. A filter selects every scenario whose id contains its text, so `<pack>/<story file>/` runs the whole story: use it when every scenario of the story is new or changed, and not otherwise, because each scenario more is one more set of trials to pay for. `--trials 1` is a cheap first look. It is not this run.
+- Grade each new or changed rubric with `verify` without `--no-judges`, selected with the same filters.
 - Then `npx wp-ability-evals ran --since <the branch the change goes into>` says which changed scenarios the saved runs cover, and ends with an error when one is not covered. Run it before sharing the change. A scenario that was changed after its run is not covered.
 - It need not pass. A scenario that fails because of the ability is done once its trials were read and the person knows why: share it as it is, failing.
 - Where it can't run, such as an ability the site does not have yet, say so and share nothing until it can.
