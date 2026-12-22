@@ -13,6 +13,7 @@ import type { Project } from '../project/types.ts';
 import { ranOn } from '../results/models.ts';
 import type { AgentModels, RunResult, RunSetup, TrialResult } from '../results/types.ts';
 import { runFolder, writeRunFile, writeServerSnapshot, writeTrial } from '../results/write.ts';
+import { hasRubric } from '../scenarios/operators.ts';
 import { findingLines, inspectServer } from '../server-checks/check.ts';
 import { type LeftOut, scenariosLeftOut } from '../server-checks/left-out.ts';
 import type { ServerFindings } from '../server-checks/types.ts';
@@ -53,7 +54,7 @@ export async function run(options: RunOptions, project: Project): Promise<RunRes
   const site = siteOf(project, options.site);
   const { packs, scenarios } = scenariosOn(project, site, options.filter, options.shard);
   // A rubric needs a judge. Asked before the site starts, so a run that can't be judged stops before it spends anything.
-  const withRubric = scenarios.find((scenario) => scenario.expect.answer?.rubric !== undefined);
+  const withRubric = scenarios.find(hasRubric);
   const judgeless = agents.find(({ judge }) => judge === undefined);
   if (withRubric && judgeless) throw new AgentHasNoJudgeError(judgeless.name, withRubric.id, Object.keys(project.config.judges ?? {}));
   if (withRubric) sameFamilyNotices(options.agents, project.config).forEach((notice) => options.onNotice?.(notice));

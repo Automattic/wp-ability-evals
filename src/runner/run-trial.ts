@@ -67,7 +67,7 @@ export async function runTrial({ scenario, agentName, agent, judge, site, mcpSer
     const after = await site.state();
     obtained.site = { before, after };
     const server = { name: mcpServer.name, lookup: mcpServer.lookup };
-    const checks = await Promise.all(checksFor(scenario).map((check) => check({ scenario, transcript, before, after, packs, server, judge })));
+    const checks = await Promise.all(checksFor(scenario).map((check) => check({ scenario, request, transcript, before, after, packs, server, judge })));
     outcome = { ...result, pass: checks.every((check) => check.pass), checks, ...obtained, durationMs: Date.now() - started };
   } catch (error) {
     // A site that could not be reset stopped the trial before its before-trial hooks.

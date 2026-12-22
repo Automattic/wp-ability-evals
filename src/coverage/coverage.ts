@@ -28,6 +28,7 @@ import type {
   TrialLink,
 } from '../results/types.ts';
 import { abilityOf } from '../scenarios/abilities.ts';
+import { hasRubric } from '../scenarios/operators.ts';
 import type { Scenario } from '../scenarios/types.ts';
 import { listedAbilities } from '../server-checks/compare.ts';
 import { abilitiesNotBuilt } from '../server-checks/left-out.ts';
@@ -296,7 +297,7 @@ function gradingOf(scenario: Scenario): GradingLayer[] {
   if ((scenario.expect.abilities?.length ?? 0) > 0) layers.push('abilities');
   if ((scenario.expect.forbidden?.length ?? 0) > 0) layers.push('forbidden');
   if ((scenario.expect.answer?.contains?.length ?? 0) > 0) layers.push('contains');
-  if (scenario.expect.answer?.rubric !== undefined) layers.push('rubric');
+  if (hasRubric(scenario)) layers.push('rubric');
   return layers;
 }
 
@@ -403,7 +404,7 @@ function countIn<T extends object>(counts: Map<string, T & { scenarios: number }
 
 /** What each agent ran on across the latest verdicts, by the scenarios each program, model and judge accounts for. */
 function modelsBehind(results: LatestResult[], packs: Pack[]): ModelsBehind[] {
-  const withRubric = new Set(packs.flatMap((pack) => pack.scenarios.filter(({ expect }) => expect.answer?.rubric !== undefined).map(({ id }) => id)));
+  const withRubric = new Set(packs.flatMap((pack) => pack.scenarios.filter(hasRubric).map(({ id }) => id)));
   const byAgent = new Map<string, { ran: Map<string, RanOn & { scenarios: number }>; judges: Map<string, JudgeModel & { scenarios: number }> }>();
   for (const result of results) {
     for (const { agent } of result.verdict.agents) {

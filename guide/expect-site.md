@@ -1,10 +1,10 @@
 # The change a scenario expects
 
-How to write `expect.site`, its two operators, and what a failed site check says. Part of the package's guide, which `npx wp-ability-evals update` replaces: write this project's own rules in `AGENTS.md`.
+How to write `expect.site`, its operators, and what a failed site check says. Part of the package's guide, which `npx wp-ability-evals update` replaces: write this project's own rules in `AGENTS.md`.
 
 `expect.site` says how the site must have changed when the agent is done: the entity type, then the item's key, then the fields the item ends up with, or `removed`. Anything it does not name must be as it was before the trial, also a field it does not name of an item it names, so an item the agent changed, created or removed on the side fails the trial. Write an item under the key `site state` prints for it, and a field with the value `site state` prints, which is the value as WordPress stores it: a tagline saved as `Ana's pots & pans` prints as `Ana&#039;s pots &amp; pans`. A plain value must be equal, in letter case, spaces and line breaks too, and a number matches its text. Where `site state` prints `\n` in a text, write the text as a YAML block: `|-` for one that does not end with a line break.
 
-Two things can't be written that way, and each has an operator, a key that starts with `$`:
+Use an operator (a key starting with `$`) for a site-chosen key or a text check.
 
 ```yaml
 expect:
@@ -25,6 +25,7 @@ expect:
 - Exactly one item that was created in the trial must fit each label: it has the label's fields, the plain values equal and the `$contains` texts contained. Its other fields are not checked. A created item stands for one label only, and nothing is guessed when several fit. So name enough fields to tell the new items of a scenario apart, and choose a label that is not the key of an item on the site.
 - Use `$contains` for a text the agent words itself, on a new item or on one that is there. Name texts a correct result can't lack, such as a number or a name from the request, each as text: put a number in quotes.
 - `$contains` looks in the field as WordPress stores it. A post's `content` holds its block markup, such as `<!-- wp:heading {"level":3} -->`, so a short text such as `3` is found there whatever the agent wrote. Name texts that only the agent's words can hold and that it can't word another way, such as a name or `20%`, and not a small number, which an agent may also spell out.
+- To grade meaning, use `content: { $rubric: Announce the postponement., reference: The event is postponed., wrong: The date is unchanged. }`. Use a changed, non-blank text field. Each selected field costs one judge call after the site comparisons pass. Only the saved field, its rubric and the resolved request go to that call.
 - `given` takes no operator. `validate` reports one there, and in `expect.site` an operator it does not know, a `$new` that is not `true` and a `$contains` that is not a list of text.
 - A failed site check names the label and the items:
   - `posts sale-announcement: expected a new item with status "draft", title "Summer sale", but found none among the created items: #12 (status is "publish", expected "draft")`: the agent created an item, and it lacks a field of the label. Without the part after "found none", nothing was created.

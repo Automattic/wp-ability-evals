@@ -2,13 +2,26 @@
 // than a plain value. The rules of a story file, the site check and `verify` all read them, so how each is
 // told apart from a plain value is said once, here.
 
-import { isRecord, isTextList } from '../files/shape.ts';
-import type { ExpectedItem } from './types.ts';
+import { isRecord, isText, isTextList } from '../files/shape.ts';
+import type { ExpectedItem, Scenario } from './types.ts';
 
 /** On an item: the agent should create it, and its key in the file is a label. */
 export const NEW = '$new';
 /** As a field's value: the field's text must contain every text of the list. */
 export const CONTAINS = '$contains';
+export const RUBRIC = '$rubric';
+
+/** Only values authored in expect.site can request grading. */
+export function rubricOf(value: unknown) {
+  if (!isRecord(value) || !isText(value[RUBRIC]) || !isText(value.reference) || !isText(value.wrong)) return undefined;
+  return { rubric: value[RUBRIC], reference: value.reference, wrong: value.wrong };
+}
+
+export function hasRubric({ expect }: Scenario): boolean {
+  return expect.answer?.rubric !== undefined || Object.values(expect.site ?? {}).some((items) =>
+    Object.values(items).some((item) => item !== 'removed' && Object.values(item).some((value) => rubricOf(value) !== undefined)),
+  );
+}
 
 /** Whether a key is an operator's, and not a field's. */
 export function isOperator(key: string): boolean {

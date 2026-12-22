@@ -13,7 +13,7 @@ export interface JudgeSettings {
 export interface JudgeInput {
   /** What the site owner asked. */
   request: string;
-  /** What the agent answered. */
+  /** The agent’s answer or the selected text from the site. */
   answer: string;
   /** What a correct answer says. */
   rubric: string;

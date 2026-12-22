@@ -35,7 +35,7 @@ One named value of the input an ability ran with. A scenario may name the argume
 _Avoid_: parameter (the MCP Adapter's name for an ability's whole input), param, option
 
 **Operator**:
-A key that starts with `$` in the change a scenario expects, which says that an item or a field's value is more than a plain value: `$new` marks an item the agent should create, `$contains` compares a field by the texts it contains.
+A key that starts with `$` in the change a scenario expects, which says that an item or a field's value is more than a plain value: `$new` marks an item the agent should create, `$contains` checks for specified text, and `$rubric` asks a judge to grade saved text.
 _Avoid_: matcher, modifier, directive
 
 **Label**:
@@ -133,7 +133,7 @@ A look at a site's MCP server itself, once per run and without an agent: which a
 _Avoid_: preflight, health check, smoke test
 
 **Judge**:
-A model that grades an answer against a rubric, used only where code can't decide. Each agent names the judge that grades it.
+A model that grades an answer or saved text against a rubric, used only where code can't decide. Each agent names the judge that grades it.
 _Avoid_: grader, evaluator
 
 **Model family**:

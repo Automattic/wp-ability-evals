@@ -4,7 +4,7 @@
 
 import { isOneOf, isRecord, isText, isTextList, unknownKeyProblems } from '../files/shape.ts';
 import { abilityOf } from './abilities.ts';
-import { CONTAINS, NEW, isOperator, isOperatorValue } from './operators.ts';
+import { CONTAINS, NEW, RUBRIC, isOperator, isOperatorValue } from './operators.ts';
 import type { ExpectedAbility, ScenarioKind, ScenarioState } from './types.ts';
 
 const KINDS: readonly ScenarioKind[] = ['read', 'write', 'none'];
@@ -68,11 +68,19 @@ function givenProblems(given: unknown): string[] {
 
 /** What is wrong with what `expect.site` writes for one field, where that is an operator: a mapping with a `$` key. */
 function operatorValueProblems(where: string, value: Record<string, unknown>): string[] {
+  if (Object.hasOwn(value, RUBRIC)) {
+    const keys = [RUBRIC, 'reference', 'wrong'];
+    const problems = unknownKeyProblems(value, keys, where);
+    for (const key of keys) {
+      if (!isText(value[key])) problems.push(`\`${where}.${key}\` must be non-empty text for a field rubric`);
+    }
+    return problems;
+  }
   const problems = Object.keys(value)
     .filter((key) => key !== CONTAINS)
     .map((key) =>
       isOperator(key)
-        ? `\`${where}\` has the unknown operator \`${key}\`. A mapping with a \`$\` key is always an operator, and there is one for a field: \`{ ${CONTAINS}: [texts] }\`, which compares the field by the texts its value must contain`
+        ? `\`${where}\` has the unknown operator \`${key}\`. A mapping with a \`$\` key is always an operator, so use a field rubric or \`{ ${CONTAINS}: [texts] }\`, which compares the field by the texts its value must contain`
         : `\`${where}\` has the key \`${key}\` next to an operator. A mapping with a \`$\` key is always an operator and holds nothing else: write \`{ ${CONTAINS}: [texts] }\`, or a plain value`,
     );
   if (Object.hasOwn(value, CONTAINS) && !isFilledTextList(value[CONTAINS])) {
@@ -81,7 +89,7 @@ function operatorValueProblems(where: string, value: Record<string, unknown>): s
   return problems;
 }
 
-/** What is wrong with the operators of one item of `expect.site`: `$new` on the item, and `$contains` as the value of a field. */
+/** What is wrong with the operators of one item of `expect.site`: `$new` on the item, and `$contains` or `$rubric` as the value of a field. */
 function expectedItemProblems(where: string, item: Record<string, unknown>): string[] {
   const problems: string[] = [];
   for (const [name, value] of Object.entries(item)) {

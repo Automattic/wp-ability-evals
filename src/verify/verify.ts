@@ -7,7 +7,7 @@
 // It covers the starting content, the site check and the answer. It does not cover `expect.abilities` or
 // `expect.forbidden`: which abilities an agent executes shows only when one runs.
 
-import { siteCheckOf } from '../checks/site.ts';
+import { type SavedText, siteCheckOf } from '../checks/site.ts';
 import type { CheckResult } from '../checks/types.ts';
 import type { SiteState } from '../entities/types.ts';
 import { SiteNotResetError, messageOf } from '../errors.ts';
@@ -15,7 +15,9 @@ import { endRunOn, startRunOn } from '../hooks/run-on-site.ts';
 import { runHooks } from '../hooks/run.ts';
 import { startTrial } from '../hooks/start-trial.ts';
 import type { Hooks, TrialHookContext } from '../hooks/types.ts';
+import { verdictIn } from '../judge/grading.ts';
 import type { Judge, JudgeInput } from '../judge/types.ts';
+import type { Pack } from '../packs/types.ts';
 import { type Shard, scenariosOn, siteOf } from '../project/site.ts';
 import type { Project } from '../project/types.ts';
 import type { RunSetup, SiteReadings, TrialResult } from '../results/types.ts';
@@ -34,7 +36,7 @@ export interface VerifyOptions {
   filter?: string | readonly string[];
   /** Proves only one 1-based slice of the selected scenarios, such as `{ index: 1, total: 4 }`. */
   shard?: Shard;
-  /** Whether the judges of the project's settings grade the answers next to a rubric. Grading spends each judge's plan or API credit. */
+  /** Whether the judges grade saved text and answers. Grading spends each judge's plan or API credit. */
   judges: boolean;
   /** Called as each scenario's proof ends, to show progress. */
   onProof?: (proof: Proof) => void;
@@ -53,7 +55,7 @@ interface SiteProof {
  * as a trial is, once: nothing was done to it when the change is made, so the before-trial hooks run once,
  * as they do in a trial.
  */
-async function siteSteps(hooks: Hooks, context: TrialHookContext, markedStart: SiteState): Promise<SiteProof> {
+async function siteSteps(hooks: Hooks, context: TrialHookContext, { markedStart, judges, packs }: Ground): Promise<SiteProof> {
   const { site, scenario } = context;
   const expected = scenario.expect.site;
   const started = Date.now();
@@ -98,8 +100,18 @@ async function siteSteps(hooks: Hooks, context: TrialHookContext, markedStart: S
     // The site is still as it started: the step before only read it.
     await site.apply(changeToMake(expected, before));
     const after = await site.state();
-    const check = siteCheckOf(before, after, expected);
+    const saved: SavedText[] = [];
+    const check = siteCheckOf(before, after, expected, saved);
+    const gradeFields = check.pass && saved.length > 0;
+    const pack = gradeFields && judges ? packs.find((one) => one.scenarios.includes(scenario)) : undefined;
+    const request = pack ? site.requestFor?.(scenario, pack) ?? scenario.request : scenario.request;
     steps.push(changeStep(check, before, expected));
+    if (gradeFields) {
+      for (const { path, rubric, answer, wrong } of saved) {
+        const step = await proveRubric(judges, request, rubric, answer, wrong);
+        steps.push({ ...step, found: `${path}: ${step.found}` });
+      }
+    }
     result = checked(check, { before, after });
   } catch (error) {
     steps.push(changeStoppedStep(error, before, expected));
@@ -111,8 +123,7 @@ async function siteSteps(hooks: Hooks, context: TrialHookContext, markedStart: S
 /** What a judge says of one answer, or why it gave no verdict. This is the one place where `verify` calls a judge. */
 async function gradingBy(judge: Judge, input: JudgeInput): Promise<Grading> {
   try {
-    const { pass, reason } = await judge.grade(input);
-    return { pass, reason };
+    return verdictIn(await judge.grade(input), judge.family);
   } catch (error) {
     return { noVerdict: messageOf(error) };
   }
@@ -130,14 +141,17 @@ async function answerSteps(scenario: Scenario, judges: Record<string, Judge> | u
   if (contains !== undefined) steps.push(containsStep(reference, contains));
   // Loading the project made sure that a rubric has both answers next to it.
   if (rubric === undefined || reference === undefined || wrong === undefined) return steps;
-  if (judges === undefined) return [...steps, RUBRIC_NOT_GRADED];
+  return [...steps, await proveRubric(judges, scenario.request, rubric, reference, wrong)];
+}
+
+async function proveRubric(judges: Record<string, Judge> | undefined, request: string, rubric: string, reference: string, wrong: string): Promise<Step> {
+  if (judges === undefined) return RUBRIC_NOT_GRADED;
   const gradings: JudgeGradings[] = [];
-  // One call at a time, as in a run, where a judge grades one answer per trial.
   for (const [name, judge] of Object.entries(judges)) {
-    const graded = { request: scenario.request, rubric };
+    const graded = { request, rubric };
     gradings.push({ judge: name, reference: await gradingBy(judge, { ...graded, answer: reference }), wrong: await gradingBy(judge, { ...graded, answer: wrong }) });
   }
-  return [...steps, rubricStep(gradings)];
+  return rubricStep(gradings);
 }
 
 /** What went wrong in the hooks of an after-point, one line each. Nothing is thrown, so that the steps found before them are not lost. */
@@ -152,6 +166,7 @@ async function failuresOf(hooksRun: Promise<unknown>): Promise<string[]> {
 
 /** What every scenario is proved with: the started site, the project's hooks, and the judges when they grade. */
 interface Ground {
+  packs: Pack[];
   site: Site;
   hooks: Hooks;
   run: RunSetup;
@@ -165,7 +180,8 @@ interface Ground {
  * and around a trial run as in a run, with no agent: the before-trial hooks once, when the
  * site is prepared, and the after-trial hooks once, with how the last step on the site ended.
  */
-async function proofOf(scenario: Scenario, { site, hooks, run, markedStart, judges }: Ground): Promise<{ proof: Proof; errors: string[] }> {
+async function proofOf(scenario: Scenario, ground: Ground): Promise<{ proof: Proof; errors: string[] }> {
+  const { site, hooks, run, judges } = ground;
   const context = { site, run, scenario };
   const trial = { ...context, agent: NO_AGENT, trial: 1 };
   const steps: Step[] = [];
@@ -178,7 +194,7 @@ async function proofOf(scenario: Scenario, { site, hooks, run, markedStart, judg
     prepared = false;
     steps.push(stoppedStep('start', error));
   }
-  const onSite: SiteProof = prepared ? await siteSteps(hooks, trial, markedStart) : { steps: [] };
+  const onSite: SiteProof = prepared ? await siteSteps(hooks, trial, ground) : { steps: [] };
   // The answer is checked before the after-trial hooks, as the checks of a trial are, so no hook after the
   // steps can change what is checked. Its lines still follow those of the site.
   steps.push(...onSite.steps, ...(await answerSteps(scenario, judges)));
@@ -196,7 +212,7 @@ async function proofOf(scenario: Scenario, { site, hooks, run, markedStart, judg
  */
 export async function verify(options: VerifyOptions, project: Project): Promise<VerifyResult> {
   const site = siteOf(project, options.site);
-  const { scenarios } = scenariosOn(project, site, options.filter, options.shard);
+  const { scenarios, packs } = scenariosOn(project, site, options.filter, options.shard);
   const { hooks } = project.config;
   const judges = options.judges ? (project.config.judges ?? {}) : undefined;
   const run: RunSetup = { startedAt: new Date().toISOString(), site: options.site, agents: [], trialsPerScenario: 1 };
@@ -209,7 +225,7 @@ export async function verify(options: VerifyOptions, project: Project): Promise<
     // Read once, now that the start is marked, as a run does: each scenario must start from it plus its `given`.
     const markedStart = await site.state();
     for (const scenario of scenarios) {
-      const { proof, errors: around } = await proofOf(scenario, { site, hooks, run, markedStart, judges });
+      const { proof, errors: around } = await proofOf(scenario, { packs, site, hooks, run, markedStart, judges });
       proofs.push(proof);
       errors.push(...around);
       options.onProof?.(proof);

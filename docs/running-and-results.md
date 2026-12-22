@@ -17,7 +17,7 @@ How `verify` proves scenarios without an agent, how live runs execute and judge 
 
 Scenarios are often authored before the abilities they test exist, and live runs cost tokens. `npx wp-ability-evals verify --site <site> --no-judges` proves on a real site that a scenario's starting content, site check, and answer checks work as intended before any agent runs it.
 
-`verify` runs up to five steps per scenario:
+`verify` uses the following steps and repeats the rubric step for each selected field:
 
 | Step | Action | Passing condition |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ Scenarios are often authored before the abilities they test exist, and live runs
 | `no change` | Re-reads site with nothing done and runs site check | Fails if `expect.site` is set; passes if no change is expected |
 | `the change` | Applies `expect.site` via entity writers and runs site check | Site check passes (only when `expect.site` is set) |
 | `contains` | Checks `expect.answer.contains` against `reference` | `reference` contains every string (skipped if no `reference`) |
-| `rubric` | Grades `reference` and `wrong` with every configured judge | Every judge passes `reference` and fails `wrong` (skipped with `--no-judges`) |
+| `rubric` | Grades the saved reference text or reference answer and its `wrong` example with every configured judge | Every judge passes `reference` and fails `wrong` (skipped with `--no-judges`) |
 
 Example output:
 
@@ -104,7 +104,7 @@ Scenarios always name abilities, never MCP tool names, so the same pack runs unc
 
 ### Cross-family rubric judges
 
-Code checks decide site state, abilities executed, and `expect.answer.contains`. Only `expect.answer.rubric` invokes a judge model (run via the same CLI with no tools). Each agent names its judge in `evals.config.ts`:
+Code checks decide literal site comparisons, abilities executed, and `expect.answer.contains`. Each `expect.answer.rubric` or [saved field rubric](scenarios.md#rubric-for-saved-text) invokes a judge model (run via the same CLI with no tools). Each agent names its judge in `evals.config.ts`:
 
 ```ts
 agents: {
