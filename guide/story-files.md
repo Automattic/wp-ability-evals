@@ -53,5 +53,6 @@ For a request such as “What did I publish yesterday?”, set `referenceDate: '
 Use a real calendar day in YYYY-MM-DD format. Hooks receive `scenario.referenceDate`. Custom agents receive `task.referenceDate`.
 The built-in agents get separate instructions to use this date as today and send explicit date bounds to tools. The request stays unchanged.
 When a report has a default period, set `reportingDays: 7` alongside `referenceDate` for the seven calendar days ending on that date.
-The built-in agents receive both inclusive bounds. A period in the request takes precedence.
+The built-in agents and judges receive both inclusive bounds. A period in the request takes precedence.
+Judges get the same calendar context for a live answer and for both examples in `verify`. The rubric still defines what passes.
 The date does not move timestamps or change the server clock. Check the actual tool inputs before relying on a report. Omit the field for normal live dates.

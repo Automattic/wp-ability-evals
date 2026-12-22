@@ -3,6 +3,7 @@
 // judge tends to pass answers of its own family more easily.
 
 import type { SignIn } from '../programs/sign-in.ts';
+import type { SiteDate } from '../site-date.ts';
 
 /** How a built-in judge is set up, in the config. */
 export interface JudgeSettings {
@@ -10,7 +11,7 @@ export interface JudgeSettings {
   signIn: SignIn;
 }
 
-export interface JudgeInput {
+export interface JudgeInput extends SiteDate {
   /** What the site owner asked. */
   request: string;
   /** What the agent answered. */

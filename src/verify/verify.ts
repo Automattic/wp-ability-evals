@@ -20,6 +20,7 @@ import { type Shard, scenariosOn, siteOf } from '../project/site.ts';
 import type { Project } from '../project/types.ts';
 import type { RunSetup, SiteReadings, TrialResult } from '../results/types.ts';
 import type { Scenario } from '../scenarios/types.ts';
+import { siteDateOf } from '../site-date.ts';
 import type { Site } from '../sites/types.ts';
 import { RUBRIC_NOT_GRADED, changeStep, changeStoppedStep, changeToMake, containsStep, labelInUseStep, noChangeStep, rubricStep, startStep, stoppedStep } from './steps.ts';
 import type { Grading, JudgeGradings, Proof, Step, VerifyResult } from './types.ts';
@@ -134,7 +135,7 @@ async function answerSteps(scenario: Scenario, judges: Record<string, Judge> | u
   const gradings: JudgeGradings[] = [];
   // One call at a time, as in a run, where a judge grades one answer per trial.
   for (const [name, judge] of Object.entries(judges)) {
-    const graded = { request: scenario.request, rubric };
+    const graded = { request: scenario.request, rubric, ...siteDateOf(scenario) };
     gradings.push({ judge: name, reference: await gradingBy(judge, { ...graded, answer: reference }), wrong: await gradingBy(judge, { ...graded, answer: wrong }) });
   }
   return [...steps, rubricStep(gradings)];

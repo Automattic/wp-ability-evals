@@ -7,6 +7,7 @@
 
 import type { McpServer } from '../mcp-server.ts';
 import type { SignIn } from '../programs/sign-in.ts';
+import type { SiteDate } from '../site-date.ts';
 
 export type { SignIn };
 
@@ -19,12 +20,8 @@ export interface AgentSettings {
 }
 
 /** What an agent is asked to do in one trial. */
-export interface AgentTask {
+export interface AgentTask extends SiteDate {
   request: string;
-  /** Optional calendar date at the site (YYYY-MM-DD) for interpreting relative dates. */
-  referenceDate?: string;
-  /** Default reporting period in calendar days, including the reference date. */
-  reportingDays?: number;
   mcpServer: McpServer;
   /** An empty folder outside any repository, made for this trial. The agent starts there and sees no code. */
   workDir: string;

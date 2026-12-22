@@ -1,6 +1,7 @@
 // Checks on the agent's answer. Code decides where it can; the judge grades only what code can't.
 
 import { JudgeFailedError } from '../errors.ts';
+import { siteDateOf } from '../site-date.ts';
 import type { Check } from './types.ts';
 
 /** The texts an answer does not contain, in any letter case. `verify` asks the same of a scenario's reference answer. */
@@ -21,6 +22,6 @@ export const answerMeetsRubric: Check = async ({ scenario, transcript, judge }) 
   const rubric = scenario.expect.answer?.rubric;
   // A run does not start when a scenario with a rubric has no judge, so this only stops a caller that skipped that.
   if (rubric === undefined || judge === undefined) throw new JudgeFailedError(`${scenario.id} has no rubric, or its agent names no judge.`);
-  const { pass, reason } = await judge.judge.grade({ request: scenario.request, answer: transcript.answer, rubric });
+  const { pass, reason } = await judge.judge.grade({ request: scenario.request, answer: transcript.answer, rubric, ...siteDateOf(scenario) });
   return { check: 'answer-rubric', pass, reason, judge: judge.name };
 };

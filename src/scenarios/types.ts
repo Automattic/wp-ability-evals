@@ -2,6 +2,8 @@
 // story in a person's words, then the scenarios made from it, which are data.
 // A scenario names abilities and site changes, never MCP tools, so it holds however the agent reaches the site.
 
+import type { SiteDate } from '../site-date.ts';
+
 /** A story file as written: one story, the starting content its scenarios share, and its scenarios. */
 export interface StoryFile {
   /** What a site owner wants, in plain words: what is on the site, what should happen and what must not. */
@@ -39,15 +41,11 @@ export type ScenarioKind = 'read' | 'write' | 'none';
  */
 export type ScenarioState = 'implemented' | 'known-defect' | 'to-be-implemented';
 
-export interface Scenario {
+export interface Scenario extends SiteDate {
   /** `<pack>/<file>/<slug>`: the pack's name, the story file's name without `.yaml`, then a slug. That makes it unique and says where the scenario is. */
   id: string;
   /** What the site owner asks, in their own words. It names no tool and no ability. */
   request: string;
-  /** Optional calendar date at the site (YYYY-MM-DD) for interpreting relative dates. */
-  referenceDate?: string;
-  /** Default reporting period in calendar days, including the reference date. */
-  reportingDays?: number;
   kind: ScenarioKind;
   /** Defaults to `implemented`. */
   state?: ScenarioState;

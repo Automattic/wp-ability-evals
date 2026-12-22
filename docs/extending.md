@@ -126,7 +126,7 @@ Invariants for entity types:
 Register custom adapters under `agents` and `judges` in `evals.config.ts` (`src/agents/types.ts`, `src/judge/types.ts`):
 
 - **`Agent`**: `{ family: string; judge?: string; run(task: AgentTask): Promise<Transcript> }`. Run the agent in `task.workDir` (empty folder outside any repo) connected only to `task.mcpServer`, enforce `task.timeoutMs`, keep user settings/skills/memory isolated, and normalize tool calls into `ToolCall[]` (`server`, `tool`, `input`, `output`, `isError`).
-- **`Judge`**: `{ family: string; model?: string; grade(input: JudgeInput): Promise<JudgeVerdict> }`. Grade `{ request, answer, rubric }` without tools and return `{ pass, reason }`. Throw when no verdict can be produced so the trial becomes "could not be judged" rather than a false failure.
+- **`Judge`**: `{ family: string; model?: string; grade(input: JudgeInput): Promise<JudgeVerdict> }`. Grade `{ request, answer, rubric }` without tools and return `{ pass, reason }`. Dated scenarios also supply `input.referenceDate` and, when set, `input.reportingDays`. Throw when no verdict can be produced so the trial becomes "could not be judged" rather than a false failure.
 
 ## Custom site kinds
 
