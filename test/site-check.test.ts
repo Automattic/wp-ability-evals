@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { siteChangedAsExpected } from '../src/checks/site.ts';
+import { siteChangedAsExpected, siteDifferences } from '../src/checks/site.ts';
 import type { SiteState } from '../src/entities/types.ts';
 import type { Scenario, SiteExpectation } from '../src/scenarios/types.ts';
 
@@ -124,3 +124,19 @@ for (const { name, expected, after, result } of CASES) {
     assert.deepEqual({ pass, reason }, result);
   });
 }
+
+test('$oneOf accepts only whole strings and leaves other fields unchanged', () => {
+  const title = { $oneOf: ['Open today', 'Open\ntoday', '01'] };
+  const expected = { posts: { page: { title } } };
+  const before = { posts: { page: HELLO } };
+  const differences = (value: unknown, status = HELLO.status) =>
+    siteDifferences(before, { posts: { page: { ...HELLO, title: value, status } } }, expected);
+  for (const value of title.$oneOf) assert.deepEqual(differences(value), []);
+  for (const value of ['Open today!', 'open today', 'Open  today', '1', 1, ['01'], null]) {
+    assert.equal(differences(value).length, 1);
+  }
+  assert.equal(differences('01', 'draft').length, 1);
+  assert.deepEqual(siteDifferences({}, { posts: { page: { title: 'Open today' } } }, {
+    posts: { label: { $new: true, title } },
+  }), []);
+});

@@ -223,3 +223,8 @@ for (const { name, result, proved } of ENDINGS) {
     assert.equal(isProved(result), proved);
   });
 }
+
+test('writers receive the first exact alternative as plain text', () => {
+  const expected = { posts: { page: { title: { $oneOf: ['01', '1'] } } } };
+  assert.deepEqual(changeToMake(expected, {}), { posts: { page: { title: '01' } } });
+});

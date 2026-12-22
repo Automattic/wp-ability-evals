@@ -27,6 +27,7 @@ export type {
   AnswerExpectation,
   ArgumentValue,
   Contains,
+  OneOf,
   ExpectedAbility,
   ExpectedArguments,
   ExpectedItem,

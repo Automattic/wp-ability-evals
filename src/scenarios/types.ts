@@ -100,13 +100,13 @@ export type SiteChange = Record<string, Record<string, Record<string, unknown> |
 /**
  * The change a scenario expects, as `expect.site` holds it: entity type, then the item's key, then the
  * fields it must end up with, or `removed`. It is a `SiteChange` that may hold operators. An operator is a
- * key that starts with `$`, so that it can't be mistaken for a field, a plain value or a typo. There are two:
- * `$new` on an item and `$contains` as a field's value.
+ * key that starts with `$`, so that it can't be mistaken for a field, a plain value or a typo.
+ * Use `$new` on an item and `$contains` or `$oneOf` as a field's value.
  */
 export type SiteExpectation = Record<string, Record<string, ExpectedItem | 'removed'>>;
 
 /**
- * The fields an item must end up with. Each is a plain value the field must equal, or a `Contains`. The
+ * The fields an item must end up with. Each is a plain value the field must equal, a `Contains`, or a `OneOf`. The
  * item's key in the file is its key on the site, unless the item is marked `$new`.
  */
 export interface ExpectedItem {
@@ -124,6 +124,11 @@ export interface ExpectedItem {
 /** A field compared by what it contains: its value, as text, must contain every text, in any letter case. */
 export interface Contains {
   $contains: string[];
+}
+
+/** A field that must equal one of the complete strings listed. */
+export interface OneOf {
+  $oneOf: string[];
 }
 
 export interface AnswerExpectation {

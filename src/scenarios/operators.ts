@@ -9,6 +9,8 @@ import type { ExpectedItem } from './types.ts';
 export const NEW = '$new';
 /** As a field's value: the field's text must contain every text of the list. */
 export const CONTAINS = '$contains';
+/** As a field's value: one of the listed strings must match exactly. */
+export const ONE_OF = '$oneOf';
 
 /** Whether a key is an operator's, and not a field's. */
 export function isOperator(key: string): boolean {
@@ -33,4 +35,9 @@ export function fieldsOf(item: ExpectedItem): Record<string, unknown> {
 /** The texts a field must contain, or nothing when the field is expected to equal a plain value. */
 export function containsOf(expected: unknown): string[] | undefined {
   return isRecord(expected) && isTextList(expected[CONTAINS]) ? expected[CONTAINS] : undefined;
+}
+
+/** The complete strings that can satisfy a field, compared exactly as written. */
+export function alternativesOf(expected: unknown): string[] | undefined {
+  return isRecord(expected) && isTextList(expected[ONE_OF]) ? expected[ONE_OF] : undefined;
 }

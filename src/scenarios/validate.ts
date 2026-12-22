@@ -4,7 +4,7 @@
 
 import { isOneOf, isRecord, isText, isTextList, unknownKeyProblems } from '../files/shape.ts';
 import { abilityOf } from './abilities.ts';
-import { CONTAINS, NEW, isOperator, isOperatorValue } from './operators.ts';
+import { CONTAINS, NEW, ONE_OF, isOperator, isOperatorValue } from './operators.ts';
 import type { ExpectedAbility, ScenarioKind, ScenarioState } from './types.ts';
 
 const KINDS: readonly ScenarioKind[] = ['read', 'write', 'none'];
@@ -38,7 +38,7 @@ function givenOperatorProblems(where: string, fields: Record<string, unknown>): 
     return isOperatorValue(value) ? Object.keys(value).filter(isOperator).map((operator) => ({ at: `${where}.${name}`, operator })) : [];
   });
   return operators.map(
-    ({ at, operator }) => `\`${at}\` can't have \`${operator}\`: starting content is put on the site as it is written, so it takes plain values only. \`${NEW}\` and \`${CONTAINS}\` belong in \`expect.site\``,
+    ({ at, operator }) => `\`${at}\` can't have \`${operator}\`: starting content is put on the site as it is written, so it takes plain values only. \`${NEW}\`, \`${CONTAINS}\` and \`${ONE_OF}\` belong in \`expect.site\``,
   );
 }
 
@@ -69,19 +69,25 @@ function givenProblems(given: unknown): string[] {
 /** What is wrong with what `expect.site` writes for one field, where that is an operator: a mapping with a `$` key. */
 function operatorValueProblems(where: string, value: Record<string, unknown>): string[] {
   const problems = Object.keys(value)
-    .filter((key) => key !== CONTAINS)
+    .filter((key) => key !== CONTAINS && key !== ONE_OF)
     .map((key) =>
       isOperator(key)
-        ? `\`${where}\` has the unknown operator \`${key}\`. A mapping with a \`$\` key is always an operator, and there is one for a field: \`{ ${CONTAINS}: [texts] }\`, which compares the field by the texts its value must contain`
-        : `\`${where}\` has the key \`${key}\` next to an operator. A mapping with a \`$\` key is always an operator and holds nothing else: write \`{ ${CONTAINS}: [texts] }\`, or a plain value`,
+        ? `\`${where}\` has the unknown operator \`${key}\`. Use \`{ ${CONTAINS}: [texts] }\` for substrings or \`{ ${ONE_OF}: [texts] }\` for exact alternatives`
+        : `\`${where}\` has the key \`${key}\` next to an operator. A mapping with a \`$\` key is always an operator and holds nothing else: remove the extra key or use a plain value`,
     );
   if (Object.hasOwn(value, CONTAINS) && !isFilledTextList(value[CONTAINS])) {
     problems.push(`\`${where}.${CONTAINS}\` must be a list of text, such as \`{ ${CONTAINS}: ['20%', 'July'] }\`; put a number in quotes`);
   }
+  if (Object.hasOwn(value, ONE_OF)) {
+    if (Object.hasOwn(value, CONTAINS)) problems.push(`\`${where}\` must use either ${ONE_OF} or ${CONTAINS} alone`);
+    if (!isFilledTextList(value[ONE_OF])) {
+      problems.push(`\`${where}.${ONE_OF}\` must be a nonempty list of nonblank strings, such as ['Open', 'Closed']`);
+    }
+  }
   return problems;
 }
 
-/** What is wrong with the operators of one item of `expect.site`: `$new` on the item, and `$contains` as the value of a field. */
+/** What is wrong with the operators of one item of `expect.site`: `$new` on the item, and `$contains` or `$oneOf` as the value of a field. */
 function expectedItemProblems(where: string, item: Record<string, unknown>): string[] {
   const problems: string[] = [];
   for (const [name, value] of Object.entries(item)) {

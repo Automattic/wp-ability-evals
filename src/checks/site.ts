@@ -3,11 +3,11 @@
 // The same comparison says, before a trial, whether the site starts as the scenario declares.
 //
 // A scenario names an item by its key, or marks it `$new` where the site chooses the key: such an item is
-// found by its fields among the items that were created. A field is compared with a plain value, or by the
-// texts it contains (`$contains`).
+// found by its fields among the items that were created. A field is compared with a plain value, a list of
+// exact alternatives (`$oneOf`), or the texts it contains (`$contains`).
 
 import type { SiteState } from '../entities/types.ts';
-import { containsOf, fieldsOf, isNew } from '../scenarios/operators.ts';
+import { alternativesOf, containsOf, fieldsOf, isNew } from '../scenarios/operators.ts';
 import type { ExpectedItem, SiteExpectation, StartingContent } from '../scenarios/types.ts';
 import { textsMissingFrom } from './answer.ts';
 import type { Check, CheckResult } from './types.ts';
@@ -58,6 +58,14 @@ function fieldDifferences(was: Record<string, unknown> | undefined, now: Record<
     // Of an item that was not on the site before, only the fields the scenario names are checked.
     if (was === undefined && !(field in want)) continue;
     // Only what the scenario writes can be an operator. A value the site reported before never is.
+    const alternatives = field in want ? alternativesOf(want[field]) : undefined;
+    if (alternatives !== undefined) {
+      const actual = now[field];
+      if (typeof actual !== 'string' || !alternatives.includes(actual)) {
+        differences.push(`${field} is ${JSON.stringify(actual)}, expected one of ${quoted(alternatives).join(', ')}`);
+      }
+      continue;
+    }
     const texts = field in want ? containsOf(want[field]) : undefined;
     if (texts !== undefined) {
       const missing = textsMissingFrom(asText(now[field]), texts);
@@ -73,6 +81,8 @@ function fieldDifferences(was: Record<string, unknown> | undefined, now: Record<
 /** The fields a new item is expected with, as a reason names them: `status "draft", content containing "20%" and "July"`. */
 function described(fields: Record<string, unknown>): string {
   const each = Object.entries(fields).map(([field, value]) => {
+    const alternatives = alternativesOf(value);
+    if (alternatives !== undefined) return `${field} one of ${quoted(alternatives).join(', ')}`;
     const texts = containsOf(value);
     return texts === undefined ? `${field} ${JSON.stringify(value)}` : `${field} containing ${quoted(texts).join(' and ')}`;
   });
@@ -88,9 +98,8 @@ interface NewItems {
 }
 
 /**
- * Looks for each item that a scenario marks `$new` among the created items, by its fields: a plain value must
- * be equal, and the texts of a `$contains` contained. `labelled` holds those items by their label, and
- * `created` the items that are on the site now, were not before, and are not expected under their own key.
+ * Looks for each item that a scenario marks `$new` among the created items, by its expected fields.
+ * `labelled` holds those items by their label, and `created` the items that are on the site now, were not before, and are not expected under their own key.
  *
  * A label stands for exactly one created item, and a created item for one label. Each label is decided on its
  * own, against every created item, so neither the order of the file nor the order of the site changes the
