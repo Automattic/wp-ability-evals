@@ -3,7 +3,7 @@
 
 import type { Agent } from '../agents/types.ts';
 import type { EntityType } from '../entities/types.ts';
-import type { Hooks } from '../hooks/types.ts';
+import type { Hooks, TrialValueResolver } from '../hooks/types.ts';
 import type { Judge } from '../judge/types.ts';
 import type { SiteFactory } from '../sites/types.ts';
 
@@ -41,6 +41,8 @@ export interface Config {
    * a list of functions, run in the order written.
    */
   hooks?: Hooks;
+  /** Supplies explicitly referenced values for the request and answer checks after the site is prepared. */
+  resolveTrialValue?: TrialValueResolver;
 }
 
 /**

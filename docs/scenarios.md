@@ -188,3 +188,29 @@ expect:
 ```
 
 `validate` requires both `reference` and `wrong` next to every `rubric`, and `verify` (without `--no-judges`) runs every judge in `evals.config.ts` against both answers to prove the rubric discriminates cleanly.
+
+## Values supplied after seeding
+
+A ticket's display code can change on each reset. Use a trial reference where the site owner would actually know the code. Put facts the agent must discover only in the answer checks.
+
+```yaml
+given:
+  tickets:
+    first: { title: Red }
+scenarios:
+  - id: help/tickets/find
+    kind: read
+    request: "Where can I see ticket {{trial:code:tickets:first}}?"
+    expect:
+      answer:
+        contains: ["{{trial:desk}}"]
+        reference: "Open {{trial:desk}} and look for {{trial:code:tickets:first}}."
+```
+
+- `{{trial:name:type:key}}` names an item in the merged `given`. Use the exact entity type and key. Names and types accept ASCII letters, digits, underscores and hyphens. Keys cannot contain braces or colons.
+- `{{trial:name}}` asks for a project-supplied value without an item, such as a public URL.
+- Only `request` and `expect.answer` fields (`contains`, `rubric`, `reference`, `wrong`) reserve the prefix `{{trial:`. Other text stays literal. Site expectations, including new items matched after the agent acts, are independent.
+
+After the starting content is verified, [the project's resolver](extending.md#trial-values) supplies each distinct reference once per trial. The site decorates the resolved request for the agent. Judges see the resolved request without that decoration. The original scenario remains available for the next trial.
+
+Malformed references, undeclared items and missing or ambiguous values stop setup before the agent runs. Both `run` and `verify` require resolution, even with `verify --no-judges`. If setup fails, verification skips answers that depend on trial values. Literal scenarios still need no resolver.

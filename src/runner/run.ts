@@ -104,7 +104,7 @@ export async function run(options: RunOptions, project: Project): Promise<RunRes
         for (let trial = 1; trial <= setup.trialsPerScenario; trial++) {
           const result: TrialResult =
             unprepared === undefined
-              ? await runTrial({ scenario, agentName: name, agent, judge, site, mcpServer, packs, trial, timeoutMs: trialTimeoutMs, hooks, run: setup, markedStart })
+              ? await runTrial({ scenario, agentName: name, agent, judge, site, mcpServer, packs, trial, timeoutMs: trialTimeoutMs, hooks, resolveTrialValue: project.config.resolveTrialValue, run: setup, markedStart })
               : { scenarioId: scenario.id, agent: name, trial, pass: false, error: unprepared, checks: [], durationMs: 0 };
           trials.push(result);
           await writeTrial(folder, scenario, result);

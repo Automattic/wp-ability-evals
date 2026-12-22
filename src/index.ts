@@ -15,7 +15,7 @@ export { isWpEnvSite } from './sites/wp-env.ts';
 export type { AfterRun, Site, SiteContext, SiteFactory, SiteFile, WpEnvSite } from './sites/types.ts';
 
 export { createGiven } from './hooks/create-given.ts';
-export type { AfterTrialHook, AfterTrialHookContext, Hook, HookPoint, Hooks, RunHookContext, ScenarioHookContext, TrialHookContext } from './hooks/types.ts';
+export type { AfterTrialHook, AfterTrialHookContext, Hook, HookPoint, Hooks, RunHookContext, ScenarioHookContext, TrialHookContext, TrialValueResolver } from './hooks/types.ts';
 export type { CheckResult } from './checks/types.ts';
 export type { RunSetup, SiteReadings, TrialResult } from './results/types.ts';
 

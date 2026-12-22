@@ -20,6 +20,9 @@ import type { RunSetup, TrialResult } from '../results/types.ts';
 import type { Scenario } from '../scenarios/types.ts';
 import type { Site } from '../sites/types.ts';
 
+/** Project lookup after seeding. Return all candidates so a missing or ambiguous value stops setup. */
+export type TrialValueResolver = (input: { site: Site; name: string; entity?: { type: string; key: string } }) => Promise<string[]>;
+
 /** What every hook gets. */
 export interface RunHookContext {
   /**
