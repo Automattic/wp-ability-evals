@@ -144,3 +144,23 @@ On `McpServer` (`src/mcp-server.ts`):
 
 - Set **`lookup`** (`LookupTools`) when the server exposes lookup tools (`runTools` with `tool`, `nameArgument`, `inputArgument`, and optional `prefix` for hybrid servers, plus `otherTools` for discovery/describe tools). Any other tool on the server is treated as one tool per ability (`/` mapped to `-`).
 - Set **`inspectUrl`** when server checks (MCP Inspector) must hit a distinct URL or query parameter to inspect the exact tool surface agents see.
+
+## Trial values
+
+Set `resolveTrialValue` in `evals.config.ts` to support [explicit references](scenarios.md#values-supplied-after-seeding). For example, a project can use its own ticket reader and public URL lookup.
+
+```ts
+import type { TrialValueResolver } from 'wp-ability-evals';
+
+const resolveTrialValue: TrialValueResolver = async ({ site, name, entity }) => {
+  if (name === 'desk' && !entity) return [await publicDeskUrl(site)];
+  if (name === 'code' && entity?.type === 'tickets') {
+    return (await ticketsByKey(site, entity.key)).map(ticket => ticket.displayCode);
+  }
+  return [];
+};
+```
+
+Return all matches as strings. Exactly one nonblank value is required. Keep prefixes and leading zeros, such as `T-0042`. Reject collisions if another item has the same display code. A returned string cannot contain another trial reference.
+
+Allow only names and entity types you intend to expose. Any supported value can appear in a request. Never evaluate expressions or use a name to index environment variables or arbitrary fields. Check URL destinations in project code. Read from the supplied site after seeding and avoid caching values across trials.

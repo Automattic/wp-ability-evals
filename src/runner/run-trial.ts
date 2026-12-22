@@ -11,7 +11,7 @@ import type { SiteState } from '../entities/types.ts';
 import { SiteNotResetError, messageOf } from '../errors.ts';
 import { runHooks } from '../hooks/run.ts';
 import { startTrial } from '../hooks/start-trial.ts';
-import type { Hooks } from '../hooks/types.ts';
+import type { Hooks, TrialValueResolver } from '../hooks/types.ts';
 import type { NamedJudge } from '../judge/types.ts';
 import type { McpServer } from '../mcp-server.ts';
 import type { Pack } from '../packs/types.ts';
@@ -35,6 +35,7 @@ export interface TrialInput {
   timeoutMs: number;
   /** The project's hooks. Those of the trial's two points run here. */
   hooks: Hooks;
+  resolveTrialValue?: TrialValueResolver;
   /** How the run is set up, for the hooks. */
   run: RunSetup;
   /** The site as it was read once, right after the run marked its start. The trial must start from it plus its scenario's `given`. */
@@ -47,7 +48,7 @@ export interface TrialInput {
  * `error`. Such a trial has no checks, and it keeps what was obtained before it stopped: the agent's
  * transcript, and the two readings of the site once both were taken.
  */
-export async function runTrial({ scenario, agentName, agent, judge, site, mcpServer, packs, trial, timeoutMs, hooks, run, markedStart }: TrialInput): Promise<TrialResult> {
+export async function runTrial({ scenario, agentName, agent, judge, site, mcpServer, packs, trial, timeoutMs, hooks, run, markedStart, resolveTrialValue }: TrialInput): Promise<TrialResult> {
   const started = Date.now();
   const result = { scenarioId: scenario.id, agent: agentName, trial };
   const context = { site, run, scenario, agent: agentName, trial };
@@ -59,15 +60,17 @@ export async function runTrial({ scenario, agentName, agent, judge, site, mcpSer
   const workDir = await mkdtemp(join(tmpdir(), 'workspace-'));
   try {
     // The agent works only on a site that was read and found to start as the scenario declares.
-    const before = await startTrial(hooks, context, markedStart);
+    const { before, scenario: resolved } = await startTrial(hooks, context, markedStart, resolveTrialValue);
     const pack = packs.find((one) => one.scenarios.some((item) => item.id === scenario.id));
-    const request = pack === undefined ? scenario.request : (site.requestFor?.(scenario, pack) ?? scenario.request);
+    // Give the site only the resolved request. Answer values belong to the checks.
+    const wording = resolved === scenario ? scenario : { ...scenario, request: resolved.request };
+    const request = pack === undefined ? wording.request : (site.requestFor?.(wording, pack) ?? wording.request);
     const transcript = await agent.run({ request, mcpServer, workDir, timeoutMs });
     obtained.transcript = transcript;
     const after = await site.state();
     obtained.site = { before, after };
     const server = { name: mcpServer.name, lookup: mcpServer.lookup };
-    const checks = await Promise.all(checksFor(scenario).map((check) => check({ scenario, transcript, before, after, packs, server, judge })));
+    const checks = await Promise.all(checksFor(resolved).map((check) => check({ scenario: resolved, transcript, before, after, packs, server, judge })));
     outcome = { ...result, pass: checks.every((check) => check.pass), checks, ...obtained, durationMs: Date.now() - started };
   } catch (error) {
     // A site that could not be reset stopped the trial before its before-trial hooks.

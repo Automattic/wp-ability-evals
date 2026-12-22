@@ -9,9 +9,10 @@
 import { startDifferences } from '../checks/site.ts';
 import type { SiteState } from '../entities/types.ts';
 import { SiteNotPreparedError, SiteNotResetError, messageOf } from '../errors.ts';
-import type { StartingContent } from '../scenarios/types.ts';
+import type { Scenario, StartingContent } from '../scenarios/types.ts';
 import { runHooks } from './run.ts';
-import type { Hooks, TrialHookContext } from './types.ts';
+import { resolveTrialValues } from './trial-values.ts';
+import type { Hooks, TrialHookContext, TrialValueResolver } from './types.ts';
 
 /** Whether the site lacks an item that the starting content names. */
 function lacksGiven(found: SiteState, given: StartingContent): boolean {
@@ -43,7 +44,7 @@ export function startProblem(markedStart: SiteState, found: SiteState, given: St
  * After any other failure they were, so the caller still owes the trial its after-trial hooks: a hook that
  * failed, a site that could not be read, or a `SiteNotPreparedError` for a site that is not as declared.
  */
-export async function startTrial(hooks: Hooks, context: TrialHookContext, markedStart: SiteState): Promise<SiteState> {
+export async function startTrial(hooks: Hooks, context: TrialHookContext, markedStart: SiteState, resolve?: TrialValueResolver): Promise<{ before: SiteState; scenario: Scenario }> {
   const { site, scenario } = context;
   try {
     await site.reset();
@@ -54,5 +55,5 @@ export async function startTrial(hooks: Hooks, context: TrialHookContext, marked
   const found = await site.state();
   const problem = startProblem(markedStart, found, scenario.given, hooks);
   if (problem !== undefined) throw new SiteNotPreparedError(problem);
-  return found;
+  return { before: found, scenario: await resolveTrialValues(scenario, site, resolve) };
 }

@@ -14,7 +14,8 @@ import { SiteNotResetError, messageOf } from '../errors.ts';
 import { endRunOn, startRunOn } from '../hooks/run-on-site.ts';
 import { runHooks } from '../hooks/run.ts';
 import { startTrial } from '../hooks/start-trial.ts';
-import type { Hooks, TrialHookContext } from '../hooks/types.ts';
+import { needsTrialValues } from '../hooks/trial-values.ts';
+import type { Hooks, TrialHookContext, TrialValueResolver } from '../hooks/types.ts';
 import type { Judge, JudgeInput } from '../judge/types.ts';
 import { type Shard, scenariosOn, siteOf } from '../project/site.ts';
 import type { Project } from '../project/types.ts';
@@ -42,6 +43,7 @@ export interface VerifyOptions {
 
 /** What the steps on the site found. */
 interface SiteProof {
+  resolved?: Scenario;
   steps: Step[];
   /** How the last of the steps ended, for the after-trial hooks. Not set when the before-trial hooks were never reached. */
   result?: TrialResult;
@@ -53,7 +55,7 @@ interface SiteProof {
  * as a trial is, once: nothing was done to it when the change is made, so the before-trial hooks run once,
  * as they do in a trial.
  */
-async function siteSteps(hooks: Hooks, context: TrialHookContext, markedStart: SiteState): Promise<SiteProof> {
+async function siteSteps(hooks: Hooks, context: TrialHookContext, markedStart: SiteState, resolve?: TrialValueResolver): Promise<SiteProof> {
   const { site, scenario } = context;
   const expected = scenario.expect.site;
   const started = Date.now();
@@ -69,8 +71,9 @@ async function siteSteps(hooks: Hooks, context: TrialHookContext, markedStart: S
   const stopped = (error: unknown): TrialResult => ended({ pass: false, error: messageOf(error), checks: [] });
 
   let before: SiteState;
+  let resolved: Scenario;
   try {
-    before = await startTrial(hooks, context, markedStart);
+    ({ before, scenario: resolved } = await startTrial(hooks, context, markedStart, resolve));
   } catch (error) {
     // A site that could not be reset stopped the start before its before-trial hooks, so no after-trial hook is owed.
     return { steps: [stoppedStep('start', error)], ...(error instanceof SiteNotResetError ? {} : { result: stopped(error) }) };
@@ -88,10 +91,10 @@ async function siteSteps(hooks: Hooks, context: TrialHookContext, markedStart: S
     steps.push(stoppedStep('no change', error));
     result = stopped(error);
   }
-  if (expected === undefined) return { steps, result };
+  if (expected === undefined) return { steps, result, resolved };
   // A new item is created under its label, which can't be done where the site starts with an item under that key.
   const labelInUse = labelInUseStep(before, expected);
-  if (labelInUse !== undefined) return { steps: [...steps, labelInUse], result };
+  if (labelInUse !== undefined) return { steps: [...steps, labelInUse], result, resolved };
 
   try {
     // What a trial finds when the agent does the task: the writers make the change the scenario expects.
@@ -105,7 +108,7 @@ async function siteSteps(hooks: Hooks, context: TrialHookContext, markedStart: S
     steps.push(changeStoppedStep(error, before, expected));
     result = stopped(error);
   }
-  return { steps, result };
+  return { steps, result, resolved };
 }
 
 /** What a judge says of one answer, or why it gave no verdict. This is the one place where `verify` calls a judge. */
@@ -152,6 +155,7 @@ async function failuresOf(hooksRun: Promise<unknown>): Promise<string[]> {
 
 /** What every scenario is proved with: the started site, the project's hooks, and the judges when they grade. */
 interface Ground {
+  resolveTrialValue?: TrialValueResolver;
   site: Site;
   hooks: Hooks;
   run: RunSetup;
@@ -165,12 +169,12 @@ interface Ground {
  * and around a trial run as in a run, with no agent: the before-trial hooks once, when the
  * site is prepared, and the after-trial hooks once, with how the last step on the site ended.
  */
-async function proofOf(scenario: Scenario, { site, hooks, run, markedStart, judges }: Ground): Promise<{ proof: Proof; errors: string[] }> {
+async function proofOf(scenario: Scenario, { site, hooks, run, markedStart, judges, resolveTrialValue }: Ground): Promise<{ proof: Proof; errors: string[] }> {
   const context = { site, run, scenario };
   const trial = { ...context, agent: NO_AGENT, trial: 1 };
   const steps: Step[] = [];
   const errors: string[] = [];
-  // A scenario that could not be prepared has nothing to show on the site. Its answer is still checked.
+
   let prepared = true;
   try {
     await runHooks(hooks, 'beforeScenario', context);
@@ -178,10 +182,12 @@ async function proofOf(scenario: Scenario, { site, hooks, run, markedStart, judg
     prepared = false;
     steps.push(stoppedStep('start', error));
   }
-  const onSite: SiteProof = prepared ? await siteSteps(hooks, trial, markedStart) : { steps: [] };
+  const onSite: SiteProof = prepared ? await siteSteps(hooks, trial, markedStart, resolveTrialValue) : { steps: [] };
   // The answer is checked before the after-trial hooks, as the checks of a trial are, so no hook after the
   // steps can change what is checked. Its lines still follow those of the site.
-  steps.push(...onSite.steps, ...(await answerSteps(scenario, judges)));
+  steps.push(...onSite.steps);
+  // Literal answers can still be checked when preparation failed.
+  if (onSite.resolved || !needsTrialValues(scenario)) steps.push(...(await answerSteps(onSite.resolved ?? scenario, judges)));
   // The checks an after-trial hook returns are not counted: they would judge the writers, where a run judges an agent.
   if (onSite.result !== undefined) errors.push(...(await failuresOf(runHooks(hooks, 'afterTrial', { ...trial, result: onSite.result }))));
   // The steps are decided by now, so a failure in these hooks costs none of them: the command goes on and ends with an error.
@@ -209,7 +215,7 @@ export async function verify(options: VerifyOptions, project: Project): Promise<
     // Read once, now that the start is marked, as a run does: each scenario must start from it plus its `given`.
     const markedStart = await site.state();
     for (const scenario of scenarios) {
-      const { proof, errors: around } = await proofOf(scenario, { site, hooks, run, markedStart, judges });
+      const { proof, errors: around } = await proofOf(scenario, { site, hooks, run, markedStart, judges, resolveTrialValue: project.config.resolveTrialValue });
       proofs.push(proof);
       errors.push(...around);
       options.onProof?.(proof);
