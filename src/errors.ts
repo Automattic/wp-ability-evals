@@ -174,7 +174,7 @@ export class JudgeFailedError extends Error {
 export class AgentHasNoJudgeError extends Error {
   constructor(agent: string, scenarioId: string, judges: string[]) {
     const known = judges.length > 0 ? `The judges there: ${judges.join(', ')}.` : 'Add `judges` there too, such as `{ claude: claudeJudge({ ... }) }`.';
-    super(`${scenarioId} has a rubric, and the agent ${agent} names no judge to grade its answers. Add \`judge: '<name>'\` to the agent in evals.config.ts. ${known}`);
+    super(`${scenarioId} has a rubric, and the agent ${agent} names no judge to grade it. Add \`judge: '<name>'\` to the agent in evals.config.ts. ${known}`);
     this.name = 'AgentHasNoJudgeError';
   }
 }

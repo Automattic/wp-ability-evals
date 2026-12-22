@@ -8,7 +8,7 @@ import type { CheckResult } from '../checks/types.ts';
 import type { SiteState } from '../entities/types.ts';
 import { SiteChangeFailedError, SiteNotPreparedError, messageOf } from '../errors.ts';
 import { isText } from '../files/shape.ts';
-import { containsOf, fieldsOf, isNew } from '../scenarios/operators.ts';
+import { containsOf, fieldsOf, isNew, rubricOf } from '../scenarios/operators.ts';
 import type { ExpectedItem, SiteChange, SiteExpectation, StartingContent } from '../scenarios/types.ts';
 import type { Grading, JudgeGradings, Step, StepName } from './types.ts';
 
@@ -86,6 +86,8 @@ export function labelInUseStep(before: SiteState, expected: SiteExpectation): St
 export function changeToMake(expected: SiteExpectation, before: SiteState): SiteChange {
   const made = (type: string, key: string, item: ExpectedItem): Record<string, unknown> => {
     const fields = Object.entries(fieldsOf(item)).map(([field, value]) => {
+      const rule = rubricOf(value);
+      if (rule) return [field, rule.reference];
       const texts = containsOf(value);
       if (texts === undefined) return [field, value];
       const current = before[type]?.[key]?.[field];

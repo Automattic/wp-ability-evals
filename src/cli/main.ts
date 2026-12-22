@@ -53,7 +53,7 @@ Commands:
                         This spends the agent's plan or API credit
   merge                 Combine sharded run folders into one run folder inside an output results folder
   verify                Prove scenarios on a site without an agent, starting the site if needed: the
-                        starting content, the site check and the answer. Grading the answers next to a
+                        starting content, the site check and the answer. Grading each field or answer
                         rubric spends each judge's plan or API credit, unless --no-judges leaves it out
   ran                   Check that every scenario added or changed since a commit was run as it is now:
                         by every agent of evals.config.ts, its number of trials each, on one site, in the
@@ -98,8 +98,7 @@ Options for verify:
   --site <name>     A file in the project's sites folder, without .json
   --filter <text>   Prove only scenarios whose id contains the text; repeat for several
   --shard <n>/<m>   Prove only slice n of m (1-based round-robin)
-  --no-judges       Leave out the grading of the answers next to a rubric, which is the one step that
-                    calls a model
+  --no-judges       Skip all field and answer rubric grading to avoid model calls
 
 Options for ran:
   --since <commit>  A commit, branch or tag, such as the branch the change will be merged into. The

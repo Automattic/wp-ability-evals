@@ -11,6 +11,8 @@ import type { Scenario } from '../scenarios/types.ts';
 /** Everything a check may look at. */
 export interface CheckInput {
   scenario: Scenario;
+  /** The request the site resolved for the agent. */
+  request?: string;
   transcript: Transcript;
   /** The site as the trial started, and as it ended. */
   before: SiteState;

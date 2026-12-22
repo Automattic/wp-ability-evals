@@ -116,7 +116,7 @@ Because agents author packs and live runs spend tokens, invalid files are reject
 - **Co-located format validators + cross-checks:** `scenarios/validate.ts`, `packs/validate.ts`, `sites/validate.ts`, and `config/validate.ts` validate individual schemas; `project/cross-checks.ts` verifies cross-file invariants (expected/forbidden abilities exist in a pack, entity fields exist on their entity type, site packs exist, and `given`/`expect.site` entity types have writers for the target site kind). Valid no-ops (such as an unlisted custom entity type or an ability named by no scenario) emit notices rather than errors.
 - **Story files and `given` merging:** `scenarios/load.ts` reads story files exclusively and merges story-level and scenario-level `given` (rejecting duplicate keys across levels). Downstream code (`runner`, `checks`, `results`) receives a flat `Scenario` with its merged `given`, while `Pack.stories` retains story provenance.
 - **Single operator & ability-entry parsers:** Only `scenarios/operators.ts` distinguishes `$`-prefixed operators (`$new`, `$contains`) from plain values, and only `scenarios/abilities.ts` parses the two forms of `expect.abilities` entries (name vs name-to-arguments map). Validation, cross-checks, checks, and `verify` all delegate to these two modules.
-- **Rubric pairs required:** `scenarios/validate.ts` requires both `reference` and `wrong` next to every `expect.answer.rubric`.
+- **Rubric pairs required:** `scenarios/validate.ts` requires both `reference` and `wrong` next to every `expect.answer.rubric` and field `$rubric`.
 - **Collect-all errors:** `InvalidProjectError` aggregates all problems with file paths in one pass (after `evals.config.ts` itself loads cleanly). Scenario IDs follow `<pack>/<file>/<slug>`.
 
 ## How hooks run
@@ -166,7 +166,7 @@ Each trial runs in a fresh temporary directory outside any git repository, delet
 `verify/` mirrors `run/` without agents or verdicts (`verify/` may not import `runner/`):
 
 - **Shared selection & lifecycle:** Calls `scenariosOn` (`project/site.ts`, supporting `--filter` and `--shard`), `startRunOn`, `startTrial`, and `endRunOn`, running all six hook points with `run.agents = []` and `agent = 'verify'` (ignoring checks returned by `afterTrial` hooks).
-- **Pure step decisions (`verify/steps.ts`):** Each of the up to five steps (`start`, `no change`, `the change`, `contains`, `rubric`) is decided by a pure function tested with plain values. `siteCheckOf` (`checks/site.ts`) runs the exact trial site check without requiring a transcript.
+- **Pure step decisions (`verify/steps.ts`):** Each of the step types (`start`, `no change`, `the change`, `contains`, `rubric`) is decided by a pure function tested with plain values. `siteCheckOf` (`checks/site.ts`) runs the exact trial site check without requiring a transcript.
 - **Plain-value materialization:** `changeToMake` converts `$new` items into creations under their label key (after `labelInUseStep` verifies the label does not collide with an existing key) and turns `$contains` fields into space-joined text appended to the starting value.
 - **Failure vs unchecked vs skipped:** Scenario bugs produce `FAILED:`; external failures (hooks, site, judge errors) produce `COULD NOT BE CHECKED:`; both exit non-zero. `--no-judges` and `contains` without `reference` record as skipped and exit zero. `verify` writes no files; stdout (`verify/report.ts`) is the output.
 

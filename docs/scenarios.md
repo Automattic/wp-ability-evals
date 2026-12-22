@@ -86,7 +86,7 @@ Invariants to keep in mind:
 
 `expect.site` declares the exact state changes required when the agent finishes: `<entityType>.<key>.<fields>` or `removed` (a trashed post counts as removed). Every item and field not listed in `expect.site` must remain identical to before the trial, so unintended side effects fail the trial.
 
-Write keys and values exactly as `npx wp-ability-evals site state <site>` prints them. Two cases cannot be written as literal keys or values, and each uses a `$`-prefixed **operator** (so an operator is never confused with a field name or typo):
+Write keys and values exactly as `npx wp-ability-evals site state <site>` prints them. Use a `$`-prefixed **operator** for the following cases.
 
 ### `$new: true` — items created with a site-chosen key
 
@@ -125,6 +125,29 @@ expect:
       summer-sale:
         content: { $contains: ['20%', 'July'] }
 ```
+
+### `$rubric` for saved text
+
+A post that says “The event is not postponed” contains “postponed”. To check the meaning of the saved announcement, put a rubric on the field.
+
+```yaml
+expect:
+  site:
+    posts:
+      notice:
+        $new: true
+        status: draft
+        content:
+          $rubric: Say that the event will take place later. Reject a denial or omission.
+          reference: The event is postponed.
+          wrong: The event is not postponed.
+```
+
+All three values must be non-empty text. Use one operator per field. For an existing item, use its key and omit `$new`. The field must change and contain non-blank text. For a new item, include enough distinguishing fields to identify one creation. A judge never selects the item.
+
+After all deterministic site comparisons pass, the agent's judge receives the resolved request, the field's rubric and only that field's observed text as `answer`. Each selected field costs one call. The site check reports the field and the judge's decision. A judge error leaves the trial unjudged. Any `expect.answer` check still grades the agent's reply separately.
+
+`verify` writes `reference` as plain text. Each configured judge must accept the text read back and reject `wrong`. With `--no-judges`, the site comparisons still run and each rubric is marked skipped.
 
 ### Choosing how to write an item
 

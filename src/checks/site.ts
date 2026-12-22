@@ -3,11 +3,14 @@
 // The same comparison says, before a trial, whether the site starts as the scenario declares.
 //
 // A scenario names an item by its key, or marks it `$new` where the site chooses the key: such an item is
-// found by its fields among the items that were created. A field is compared with a plain value, or by the
-// texts it contains (`$contains`).
+// found by its fields among the items that were created. Only after these comparisons pass
+// can the judge grade the text of selected fields.
 
 import type { SiteState } from '../entities/types.ts';
-import { containsOf, fieldsOf, isNew } from '../scenarios/operators.ts';
+import { JudgeFailedError } from '../errors.ts';
+import { isText } from '../files/shape.ts';
+import { verdictIn } from '../judge/grading.ts';
+import { containsOf, fieldsOf, isNew, rubricOf } from '../scenarios/operators.ts';
 import type { ExpectedItem, SiteExpectation, StartingContent } from '../scenarios/types.ts';
 import { textsMissingFrom } from './answer.ts';
 import type { Check, CheckResult } from './types.ts';
@@ -54,10 +57,15 @@ function asText(value: unknown): string {
 /** What is not as it should be in the fields of one item, one entry per field, without the item's name. */
 function fieldDifferences(was: Record<string, unknown> | undefined, now: Record<string, unknown>, want: Record<string, unknown>): string[] {
   const differences: string[] = [];
-  for (const field of new Set([...Object.keys(now), ...Object.keys(want)])) {
+  for (const field of new Set([...Object.keys(was ?? {}), ...Object.keys(now), ...Object.keys(want)])) {
     // Of an item that was not on the site before, only the fields the scenario names are checked.
     if (was === undefined && !(field in want)) continue;
     // Only what the scenario writes can be an operator. A value the site reported before never is.
+    if (rubricOf(want[field])) {
+      if (!isText(now[field])) differences.push(`${field} must contain non-empty text`);
+      else if (was?.[field] === now[field]) differences.push(`${field} did not change`);
+      continue;
+    }
     const texts = field in want ? containsOf(want[field]) : undefined;
     if (texts !== undefined) {
       const missing = textsMissingFrom(asText(now[field]), texts);
@@ -73,6 +81,7 @@ function fieldDifferences(was: Record<string, unknown> | undefined, now: Record<
 /** The fields a new item is expected with, as a reason names them: `status "draft", content containing "20%" and "July"`. */
 function described(fields: Record<string, unknown>): string {
   const each = Object.entries(fields).map(([field, value]) => {
+    if (rubricOf(value)) return `${field} with non-empty text`;
     const texts = containsOf(value);
     return texts === undefined ? `${field} ${JSON.stringify(value)}` : `${field} containing ${quoted(texts).join(' and ')}`;
   });
@@ -81,6 +90,8 @@ function described(fields: Record<string, unknown>): string {
 
 /** What was found for the items of one entity type that a scenario marks `$new`. */
 interface NewItems {
+  /** The observed key for each label with one matching item. */
+  keys: Map<string, string>;
   /** The keys of the created items that fit one of them. Such an item is not reported as one the scenario does not expect. */
   fitting: Set<string>;
   /** One line for each marked item that is not exactly one created item, and for each created item that would have to be two. */
@@ -97,6 +108,7 @@ interface NewItems {
  * result. Where no item fits, several fit, or two labels are left with the same item, the reason names them.
  */
 function newItems(type: string, labelled: [string, ExpectedItem][], created: [string, Record<string, unknown>][]): NewItems {
+  const keys = new Map<string, string>();
   const fitting = new Set<string>();
   const differences: string[] = [];
   // The labels that each created item is the only fit of.
@@ -110,6 +122,7 @@ function newItems(type: string, labelled: [string, ExpectedItem][], created: [st
     if (fits.length > 1) {
       differences.push(`${type} ${name}: expected one new item with ${described(fields)}, but ${fits.length} created items fit: ${fits.join(', ')}`);
     } else if (only !== undefined) {
+      keys.set(name, only);
       onlyFitOf.set(only, [...(onlyFitOf.get(only) ?? []), name]);
     } else {
       const others = tried.map(({ key, misfits }) => `${key} (${misfits.join(', ')})`);
@@ -122,7 +135,14 @@ function newItems(type: string, labelled: [string, ExpectedItem][], created: [st
       differences.push(`${type} ${key}: the only created item that fits each of the new items ${names.join(', ')}, and a created item can be only one of them`);
     }
   }
-  return { fitting, differences };
+  return { keys, fitting, differences };
+}
+
+export interface SavedText {
+  path: string;
+  answer: string;
+  rubric: string;
+  wrong: string;
 }
 
 /**
@@ -130,7 +150,7 @@ function newItems(type: string, labelled: [string, ExpectedItem][], created: [st
  * each. Anything the scenario does not name must be unchanged, items created or removed included. `words`
  * is how an item reads that appeared or went without being named.
  */
-export function siteDifferences(before: SiteState, after: SiteState, expected: SiteExpectation = {}, words: Words = AFTER_A_TRIAL): string[] {
+export function siteDifferences(before: SiteState, after: SiteState, expected: SiteExpectation = {}, words: Words = AFTER_A_TRIAL, saved?: SavedText[]): string[] {
   const differences: string[] = [];
   for (const type of new Set([...Object.keys(before), ...Object.keys(after), ...Object.keys(expected)])) {
     const was = before[type] ?? {};
@@ -142,6 +162,19 @@ export function siteDifferences(before: SiteState, after: SiteState, expected: S
     const created = Object.entries(now).filter(([key]) => was[key] === undefined && want[key] === undefined);
     const fresh = newItems(type, labelled, created);
     differences.push(...fresh.differences);
+    // Reuse the deterministic binding. Never ask a judge to choose between candidates.
+    if (saved) {
+      for (const [name, item] of items) {
+        if (item === 'removed') continue;
+        const key = isNew(item) ? fresh.keys.get(name) : name;
+        if (key === undefined) continue;
+        for (const [field, value] of Object.entries(item)) {
+          const rule = rubricOf(value);
+          const answer = now[key]?.[field];
+          if (rule && isText(answer)) saved.push({ path: `${type} ${name}.${field}`, answer, rubric: rule.rubric, wrong: rule.wrong });
+        }
+      }
+    }
     for (const key of new Set([...Object.keys(was), ...Object.keys(now), ...Object.keys(want)])) {
       const label = `${type} ${key}`;
       const [itemWas, itemNow, itemWant] = [was[key], now[key], want[key]];
@@ -178,10 +211,23 @@ export function startDifferences(markedStart: SiteState, found: SiteState, given
  * for a scenario that expects the site to stay as it is. A trial is checked with it, and so is a scenario
  * that `verify` proves without an agent.
  */
-export function siteCheckOf(before: SiteState, after: SiteState, expected: SiteExpectation | undefined): CheckResult {
-  const differences = siteDifferences(before, after, expected);
+export function siteCheckOf(before: SiteState, after: SiteState, expected: SiteExpectation | undefined, saved?: SavedText[]): CheckResult {
+  const differences = siteDifferences(before, after, expected, AFTER_A_TRIAL, saved);
   const asExpected = expected === undefined ? 'The site did not change' : 'The site changed exactly as expected';
   return { check: 'site', pass: differences.length === 0, reason: differences.length > 0 ? differences.join('; ') : asExpected };
 }
 
-export const siteChangedAsExpected: Check = ({ scenario, before, after }) => siteCheckOf(before, after, scenario.expect.site);
+export const siteChangedAsExpected: Check = async ({ scenario, request, before, after, judge }) => {
+  const saved: SavedText[] = [];
+  const check = siteCheckOf(before, after, scenario.expect.site, saved);
+  if (!check.pass || !saved.length) return check;
+  if (!judge) throw new JudgeFailedError(`${scenario.id} needs a judge for saved text.`);
+  const reasons: string[] = [];
+  let pass = true;
+  for (const { path, answer, rubric } of saved) {
+    const verdict = verdictIn(await judge.judge.grade({ request: request ?? scenario.request, answer, rubric }), judge.name);
+    reasons.push(`${path}: ${verdict.pass ? 'passed' : 'failed'} (${verdict.reason})`);
+    pass &&= verdict.pass;
+  }
+  return { check: 'site', pass, reason: reasons.join('; '), judge: judge.name };
+};
