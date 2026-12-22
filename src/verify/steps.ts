@@ -8,7 +8,7 @@ import type { CheckResult } from '../checks/types.ts';
 import type { SiteState } from '../entities/types.ts';
 import { SiteChangeFailedError, SiteNotPreparedError, messageOf } from '../errors.ts';
 import { isText } from '../files/shape.ts';
-import { containsOf, fieldsOf, isNew } from '../scenarios/operators.ts';
+import { containsOf, fieldsOf, isNew, referenceOrder, relationship, REF } from '../scenarios/operators.ts';
 import type { ExpectedItem, SiteChange, SiteExpectation, StartingContent } from '../scenarios/types.ts';
 import type { Grading, JudgeGradings, Step, StepName } from './types.ts';
 
@@ -64,13 +64,46 @@ function itemsWhere(expected: SiteExpectation, chosen: (item: ExpectedItem | 're
   );
 }
 
-/**
- * The "the change" step of a scenario that marks an item `$new` under a label that is the key of an item the
- * site starts with, or nothing where no label is. The writers create a new item under its label. Here they
- * would change the item that is there instead, which proves nothing about a new one, so the change is not made.
- */
+/** A literal membership and a reference to a same-named label must stay distinct in every writer call. */
+function writerKeys(expected: SiteExpectation, before: SiteState) {
+  const reserved = new Set<string>();
+  const collisions = new Map<string, [string, string]>();
+  for (const items of Object.values(expected)) {
+    for (const item of Object.values(items)) {
+      if (item === 'removed') continue;
+      for (const value of Object.values(item)) {
+        const members = relationship(value);
+        if (!Array.isArray(members)) continue;
+        for (const member of members) {
+          if (typeof member === 'string') {
+            reserved.add(member);
+            continue;
+          }
+          const target = member[REF];
+          reserved.add(target[1]);
+          if (members.includes(target[1])) collisions.set(JSON.stringify(target), target);
+        }
+      }
+    }
+  }
+
+  const replacements = new Map<string, string>();
+  for (const [id, [type, label]] of collisions) {
+    let suffix = 2;
+    let key: string;
+    do {
+      key = `${label}-${suffix++}`;
+    } while (reserved.has(key) || before[type]?.[key] !== undefined || expected[type]?.[key] !== undefined);
+    reserved.add(key);
+    replacements.set(id, key);
+  }
+  return (type: string, label: string) => replacements.get(JSON.stringify([type, label])) ?? label;
+}
+
+/** Stop before a writer could update an existing item in place of creating one. */
 export function labelInUseStep(before: SiteState, expected: SiteExpectation): Step | undefined {
-  const inUse = itemsWhere(expected, (item, type, key) => isNew(item) && before[type]?.[key] !== undefined);
+  const keyFor = writerKeys(expected, before);
+  const inUse = itemsWhere(expected, (item, type, key) => isNew(item) && before[type]?.[keyFor(type, key)] !== undefined);
   if (inUse.length === 0) return undefined;
   const [anItem, thatKey] = inUse.length === 1 ? ['an item', 'that key'] : ['items', 'those keys'];
   const found = `\`expect.site\` marks ${listed(inUse)} as \`$new\`, and the site starts with ${anItem} under ${thatKey}. The writers create a new item under its label, so they can't make this change. If the scenario means the item that is there, remove \`$new\`. If the agent should create another one, choose a label that is not a key on the site`;
@@ -79,13 +112,19 @@ export function labelInUseStep(before: SiteState, expected: SiteExpectation): St
 
 /**
  * The change the site's writers make in the agent's place: what `expect.site` says, with plain values only,
- * as a site takes a change. An item marked `$new` is created under its label as its key. A field with
+ * as a site takes a change. A new item normally uses its label as its key. A field with
  * `$contains` gets its texts, joined by a space. On an item the site starts with they follow the text the
  * field starts with, so that the change adds to the field, as an agent that was asked for the texts would.
  */
-export function changeToMake(expected: SiteExpectation, before: SiteState): SiteChange {
+export function changesToMake(expected: SiteExpectation, before: SiteState): SiteChange[] {
+  const keyFor = writerKeys(expected, before);
   const made = (type: string, key: string, item: ExpectedItem): Record<string, unknown> => {
     const fields = Object.entries(fieldsOf(item)).map(([field, value]) => {
+      const link = relationship(value);
+      if (link) {
+        const keys = Array.isArray(link) ? link.map((v) => typeof v === 'string' ? v : keyFor(...v[REF])) : keyFor(...link[REF]);
+        return [field, keys];
+      }
       const texts = containsOf(value);
       if (texts === undefined) return [field, value];
       const current = before[type]?.[key]?.[field];
@@ -93,11 +132,17 @@ export function changeToMake(expected: SiteExpectation, before: SiteState): Site
     });
     return Object.fromEntries(fields);
   };
-  const changes = Object.entries(expected).map(([type, items]) => {
-    const ofType = Object.entries(items).map(([key, item]) => [key, item === 'removed' ? item : made(type, key, item)]);
-    return [type, Object.fromEntries(ofType)];
+  // Writers receive items grouped by type. Separate dependency levels so regrouping cannot move a child before its parent.
+  return referenceOrder(expected).levels.map((level) => {
+    const byType = Map.groupBy(level, ([type]) => type);
+    return Object.fromEntries(Array.from(byType, ([type, entries]) => {
+      const items = entries.map(([, label, item]) => {
+        const key = keyFor(type, label);
+        return [key, item === 'removed' ? item : made(type, key, item)];
+      });
+      return [type, Object.fromEntries(items)];
+    }));
   });
-  return Object.fromEntries(changes);
 }
 
 /**

@@ -35,7 +35,7 @@ One named value of the input an ability ran with. A scenario may name the argume
 _Avoid_: parameter (the MCP Adapter's name for an ability's whole input), param, option
 
 **Operator**:
-A key that starts with `$` in the change a scenario expects, which says that an item or a field's value is more than a plain value: `$new` marks an item the agent should create, `$contains` compares a field by the texts it contains.
+A key that starts with `$` in the change a scenario expects, which says that an item or a field's value is more than a plain value: `$new` marks an item the agent should create, `$contains` compares a field by the texts it contains, `$ref` names a new item whose key a field must hold, and `$members` checks exact membership by key.
 _Avoid_: matcher, modifier, directive
 
 **Label**:

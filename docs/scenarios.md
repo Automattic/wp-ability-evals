@@ -114,6 +114,25 @@ posts #12: the only created item that fits each of the new items sale-announceme
 posts #13: created, which the scenario does not expect
 ```
 
+### Relationships to new items
+
+A site might give a folder labelled `poetry` the key `verse`. Use a reference when a field must hold the actual key. For example, a project with folders and documents can check both the path and the document’s exact memberships.
+
+```yaml
+expect:
+  site:
+    folders:
+      books: { $new: true, title: Books, parent: '' }
+      poetry: { $new: true, title: Poetry, parent: { $ref: [folders, books] } }
+    documents:
+      note: { folders: { $members: [saved, { $ref: [folders, poetry] }] } }
+```
+
+- `$ref: [entity type, label]` requires the exact string key of one uniquely matched new item. Declare every level, including the root’s parent field. Use the literal key for an existing parent.
+- `$members` requires exactly the listed keys in any order. Include at least one reference. Missing, additional and duplicate keys fail. Plain lists still compare in order.
+- References stay within one scenario’s `expect.site`. Validation rejects missing targets, targets without `$new` and cycles. Each target must match independently, even if a dependent item points to just one of several candidates.
+- `verify` normally creates items under their labels. If a membership lists both a literal key and a reference with that label, verification uses an unused key such as `poetry-2` for the new item and all its references. The literal stays unchanged. Use labels that are valid, unused keys. The site check resolves references again from the observed creations on each trial.
+
 ### `{ $contains: [texts] }` — substring checks on free-form text
 
 Use `$contains` on any item (existing or `$new`) when the agent authors prose itself. Every listed string must appear in the field's text value (case-insensitive, matching `expect.answer.contains`):

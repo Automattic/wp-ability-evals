@@ -21,7 +21,7 @@ import type { Project } from '../project/types.ts';
 import type { RunSetup, SiteReadings, TrialResult } from '../results/types.ts';
 import type { Scenario } from '../scenarios/types.ts';
 import type { Site } from '../sites/types.ts';
-import { RUBRIC_NOT_GRADED, changeStep, changeStoppedStep, changeToMake, containsStep, labelInUseStep, noChangeStep, rubricStep, startStep, stoppedStep } from './steps.ts';
+import { RUBRIC_NOT_GRADED, changeStep, changeStoppedStep, changesToMake, containsStep, labelInUseStep, noChangeStep, rubricStep, startStep, stoppedStep } from './steps.ts';
 import type { Grading, JudgeGradings, Proof, Step, VerifyResult } from './types.ts';
 
 /** What the hooks around a trial get as the agent's name, and find in the result: no agent runs, and this says what stands in its place. */
@@ -89,14 +89,14 @@ async function siteSteps(hooks: Hooks, context: TrialHookContext, markedStart: S
     result = stopped(error);
   }
   if (expected === undefined) return { steps, result };
-  // A new item is created under its label, which can't be done where the site starts with an item under that key.
+  // Check for occupied keys before applying any part of the change.
   const labelInUse = labelInUseStep(before, expected);
   if (labelInUse !== undefined) return { steps: [...steps, labelInUse], result };
 
   try {
     // What a trial finds when the agent does the task: the writers make the change the scenario expects.
     // The site is still as it started: the step before only read it.
-    await site.apply(changeToMake(expected, before));
+    for (const change of changesToMake(expected, before)) await site.apply(change);
     const after = await site.state();
     const check = siteCheckOf(before, after, expected);
     steps.push(changeStep(check, before, expected));

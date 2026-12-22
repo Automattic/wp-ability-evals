@@ -4,8 +4,8 @@
 
 import { isOneOf, isRecord, isText, isTextList, unknownKeyProblems } from '../files/shape.ts';
 import { abilityOf } from './abilities.ts';
-import { CONTAINS, NEW, isOperator, isOperatorValue } from './operators.ts';
-import type { ExpectedAbility, ScenarioKind, ScenarioState } from './types.ts';
+import { CONTAINS, NEW, REF, MEMBERS, relationship, referenceOrder, isOperator, isOperatorValue } from './operators.ts';
+import type { SiteExpectation, ExpectedAbility, ScenarioKind, ScenarioState } from './types.ts';
 
 const KINDS: readonly ScenarioKind[] = ['read', 'write', 'none'];
 const STATES: readonly ScenarioState[] = ['implemented', 'known-defect', 'to-be-implemented'];
@@ -68,11 +68,14 @@ function givenProblems(given: unknown): string[] {
 
 /** What is wrong with what `expect.site` writes for one field, where that is an operator: a mapping with a `$` key. */
 function operatorValueProblems(where: string, value: Record<string, unknown>): string[] {
+  if (Object.hasOwn(value, REF) || Object.hasOwn(value, MEMBERS)) {
+    return relationship(value) ? [] : [`${where} needs { $ref: [type, label] } or { $members: [keys and references] } with unique entries and at least one reference`];
+  }
   const problems = Object.keys(value)
     .filter((key) => key !== CONTAINS)
     .map((key) =>
       isOperator(key)
-        ? `\`${where}\` has the unknown operator \`${key}\`. A mapping with a \`$\` key is always an operator, and there is one for a field: \`{ ${CONTAINS}: [texts] }\`, which compares the field by the texts its value must contain`
+        ? `\`${where}\` has the unknown operator \`${key}\`. A mapping with a \`$\` key is always an operator, so use \`${CONTAINS}\` for text, \`${REF}\` for a key or \`${MEMBERS}\` for memberships`
         : `\`${where}\` has the key \`${key}\` next to an operator. A mapping with a \`$\` key is always an operator and holds nothing else: write \`{ ${CONTAINS}: [texts] }\`, or a plain value`,
     );
   if (Object.hasOwn(value, CONTAINS) && !isFilledTextList(value[CONTAINS])) {
@@ -81,7 +84,7 @@ function operatorValueProblems(where: string, value: Record<string, unknown>): s
   return problems;
 }
 
-/** What is wrong with the operators of one item of `expect.site`: `$new` on the item, and `$contains` as the value of a field. */
+/** What is wrong with the operators of one item of `expect.site`: `$new` on the item, and field operators. */
 function expectedItemProblems(where: string, item: Record<string, unknown>): string[] {
   const problems: string[] = [];
   for (const [name, value] of Object.entries(item)) {
@@ -120,6 +123,7 @@ function siteChangeProblems(site: unknown): string[] {
       }
     }
   }
+  if (!problems.length) return referenceOrder(site as SiteExpectation).problems;
   return problems;
 }
 

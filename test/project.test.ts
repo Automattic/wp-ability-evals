@@ -533,7 +533,7 @@ scenarios:
       "`given.posts.summer-sale` can't have `$new`: starting content is put on the site as it is written, so it takes plain values only. `$new` and `$contains` belong in `expect.site`",
       "`given.posts.summer-sale.content` can't have `$contains`: starting content is put on the site as it is written, so it takes plain values only. `$new` and `$contains` belong in `expect.site`",
       'scenario 1 (core/site/announce-the-sale): `expect.site.posts.sale-announcement.$new` must be `true`: it marks an item the agent should create. Leave it out for an item that is on the site before the agent works',
-      'scenario 1 (core/site/announce-the-sale): `expect.site.posts.sale-announcement.title` has the unknown operator `$rubric`. A mapping with a `$` key is always an operator, and there is one for a field: `{ $contains: [texts] }`, which compares the field by the texts its value must contain',
+      'scenario 1 (core/site/announce-the-sale): `expect.site.posts.sale-announcement.title` has the unknown operator `$rubric`. A mapping with a `$` key is always an operator, so use `$contains` for text, `$ref` for a key or `$members` for memberships',
       "scenario 1 (core/site/announce-the-sale): `expect.site.posts.sale-announcement.content.$contains` must be a list of text, such as `{ $contains: ['20%', 'July'] }`; put a number in quotes",
       'scenario 1 (core/site/announce-the-sale): `expect.site.posts.sale-reminder` has the unknown operator `$nwe`. A key that starts with `$` is an operator, and there is one for an item: `$new: true`, which marks an item the agent should create',
     ],
